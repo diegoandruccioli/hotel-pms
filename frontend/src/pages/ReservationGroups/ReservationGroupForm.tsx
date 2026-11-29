@@ -1,7 +1,9 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Alert } from '../../components/Alert';
+import { LoadErrorAlert } from '../../components/LoadErrorAlert';
+import { useRetryableLoad } from '../../hooks/useRetryableLoad';
 import { PageHeader } from '../../components/PageHeader';
 import { M3Button, M3Card, M3TextField, M3Textarea, M3Checkbox } from '../../components/m3';
 import { GuestSearchAndCreate } from '../../components/GuestSearchAndCreate';
@@ -15,6 +17,7 @@ import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard';
 import type { GuestResponseDTO, ReservationGroupCreateRequest, RoomResponse } from '../../types';
 
 let rowIdCounter = 0;
+const NO_ROOMS: RoomResponse[] = [];
 const nextRowId = () => `row-${(rowIdCounter += 1)}`;
 
 const newRow = (): RoomingListRowState => ({
@@ -36,7 +39,6 @@ export const ReservationGroupForm = () => {
   const [notes, setNotes] = useState('');
   const [openMasterFolio, setOpenMasterFolio] = useState(false);
   const [rows, setRows] = useState<RoomingListRowState[]>([newRow()]);
-  const [availableRooms, setAvailableRooms] = useState<RoomResponse[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   // Row ids are generated per row, so they are left out of the comparison.
@@ -50,16 +52,15 @@ export const ReservationGroupForm = () => {
     t('unsaved_subject_group'),
   );
 
-  useEffect(() => {
-    if (!checkInDate || !checkOutDate) {
-      return;
-    }
-    let cancelled = false;
-    inventoryService.getAvailableRooms(checkInDate, checkOutDate)
-      .then((rooms) => { if (!cancelled) setAvailableRooms(rooms); })
-      .catch(() => { if (!cancelled) setAvailableRooms([]); });
-    return () => { cancelled = true; };
-  }, [checkInDate, checkOutDate]);
+  const loadAvailableRooms = useCallback(
+    () => inventoryService.getAvailableRooms(checkInDate, checkOutDate),
+    [checkInDate, checkOutDate],
+  );
+  const { data: availableRooms, error: roomsError, retry: retryRooms } = useRetryableLoad(
+    loadAvailableRooms,
+    NO_ROOMS,
+    checkInDate !== '' && checkOutDate !== '',
+  );
 
   const handleAddRow = useCallback(() => setRows((prev) => [...prev, newRow()]), []);
 
@@ -209,12 +210,21 @@ export const ReservationGroupForm = () => {
               {t('add_room')}
             </M3Button>
           </div>
+          {roomsError !== null && (
+            <LoadErrorAlert
+              title={t('rooms_load_title')}
+              error={roomsError}
+              onRetry={retryRooms}
+              className="mb-4"
+            />
+          )}
           <div className="space-y-4">
             {rows.map((row) => (
               <RoomingListRow
                 key={row.tempId}
                 row={row}
                 availableRooms={availableRooms}
+                roomsUnavailable={roomsError !== null}
                 roomTakenElsewhere={roomTakenElsewhere}
                 openMasterFolio={openMasterFolio}
                 onChange={handleRowChange}
@@ -229,7 +239,7 @@ export const ReservationGroupForm = () => {
           <M3Button type="button" variant="outlined" onClick={handleCancelForm}>
             {t('cancel')}
           </M3Button>
-          <M3Button type="submit" loading={createGroup.isPending}>
+          <M3Button type="submit" loading={createGroup.isPending} disabled={roomsError !== null}>
             {t('create_group')}
           </M3Button>
         </div>

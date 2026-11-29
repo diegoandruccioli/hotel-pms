@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 import { OrderFormModal } from './OrderFormModal';
 import { fbService } from '../../services';
@@ -67,6 +67,49 @@ describe('OrderFormModal', () => {
     await waitFor(() => {
       expect(screen.getByText('no_menu_available')).toBeInTheDocument();
     });
+  });
+
+  it('tells the menu could not be loaded, instead of saying it is empty, blocks the order and retries', async () => {
+    vi.mocked(fbService.getMenuItems).mockRejectedValueOnce(new Error('boom'));
+    render(<OrderFormModal onClose={onClose} onCreated={onCreated} />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('order_menu_load_title');
+    expect(screen.queryByText('no_menu_available')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'create_order' })).toBeDisabled();
+
+    vi.mocked(fbService.getMenuItems).mockResolvedValue(MENU_ITEMS);
+    fireEvent.click(within(alert).getByRole('button', { name: 'try_again' }));
+
+    expect(await screen.findByText('Espresso')).toBeInTheDocument();
+    expect(screen.queryByText('order_menu_load_title')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'create_order' })).toBeEnabled();
+  });
+
+  it('tells the active stays could not be loaded, instead of saying there are none, and retries', async () => {
+    vi.mocked(fbService.getMenuItems).mockResolvedValue(MENU_ITEMS);
+    vi.mocked(stayService.getAllStays).mockRejectedValueOnce(new Error('boom'));
+    render(<OrderFormModal onClose={onClose} onCreated={onCreated} />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('order_stays_load_title');
+    expect(screen.queryByText('no_active_stays')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'create_order' })).toBeDisabled();
+
+    vi.mocked(stayService.getAllStays).mockResolvedValue({ content: [ACTIVE_STAY] } as never);
+    fireEvent.click(within(alert).getByRole('button', { name: 'try_again' }));
+
+    expect(await screen.findByLabelText(/room_label/)).toBeInTheDocument();
+    expect(screen.queryByText('order_stays_load_title')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'create_order' })).toBeEnabled();
+  });
+
+  it('has no accessibility violations in the load failure states', async () => {
+    vi.mocked(fbService.getMenuItems).mockRejectedValue(new Error('boom'));
+    vi.mocked(stayService.getAllStays).mockRejectedValue(new Error('boom'));
+    const { baseElement } = render(<OrderFormModal onClose={onClose} onCreated={onCreated} />);
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    expect(await axe(baseElement)).toHaveNoViolations();
   });
 
   describe('unsaved changes guard', () => {

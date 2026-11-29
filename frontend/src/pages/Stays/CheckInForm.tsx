@@ -6,6 +6,7 @@ import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { useFormatters } from '../../hooks/useFormatters';
 import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard';
 import { Alert } from '../../components/Alert';
+import { LoadErrorAlert } from '../../components/LoadErrorAlert';
 import { M3LoadingState } from '../../components/m3';
 import { PageHeader } from '../../components/PageHeader';
 import { M3Button } from '../../components/m3';
@@ -15,8 +16,6 @@ import { reservationService } from '../../services';
 import { useToastStore } from '../../store';
 import { queryClient, queryKeys } from '../../lib';
 import type {
-  AlloggiatiStato,
-  AlloggiatiTipdoc,
   CityTaxUnassessedReason,
   StayGuestRequest,
   StayRequest,
@@ -25,6 +24,7 @@ import type {
 import { CheckInChecklist } from './CheckInChecklist';
 import { buildCheckInChecklist } from './checkInReadiness';
 import { GuestFieldSection } from './GuestFieldSection';
+import { useStayLookups } from './useStayLookups';
 import {
   emptyGuest,
   profileDocumentPrefill,
@@ -60,8 +60,7 @@ export const CheckInForm = memo(() => {
   const [error, setError] = useState<string | null>(null);
   const [prefillFields, setPrefillFields] = useState<string[]>([]);
   const [prefillSource, setPrefillSource] = useState<'stay' | 'profile' | null>(null);
-  const [stati, setStati] = useState<AlloggiatiStato[]>([]);
-  const [tipdoc, setTipdoc] = useState<AlloggiatiTipdoc[]>([]);
+  const { stati, tipdoc, error: lookupsError, retry: retryLookups } = useStayLookups();
   // Pre-flight check (Parte 5.3): tells the operator before submitting that the
   // tourist tax won't actually be charged, instead of only discovering it later on
   // the monthly comune declaration. Never blocks the check-in itself.
@@ -120,11 +119,6 @@ export const CheckInForm = memo(() => {
       ? prev
       : Array.from({ length: count }, (_, i) => prev[i] ?? emptyGuest(i === 0)));
   }, [state, fallbackState]);
-
-  useEffect(() => {
-    stayService.getLookupStati().then(setStati).catch(() => { /* non-blocking */ });
-    stayService.getLookupTipdoc().then(setTipdoc).catch(() => { /* non-blocking */ });
-  }, []);
 
   const guestId = effectiveState?.guestId;
   useEffect(() => {
@@ -307,6 +301,9 @@ export const CheckInForm = memo(() => {
       ) : (
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
       <form onSubmit={handleSubmit} noValidate className="space-y-6">
+        {lookupsError !== null && (
+          <LoadErrorAlert title={t('lookups_load_title')} error={lookupsError} onRetry={retryLookups} />
+        )}
         {guests.map((guest, index) => (
           <GuestFieldSection
             key={guest._id}
@@ -325,7 +322,7 @@ export const CheckInForm = memo(() => {
           <M3Button variant="outlined" icon="person_add" onClick={addGuest} type="button">
             {t('btn_add_guest')}
           </M3Button>
-          <M3Button variant="filled" icon="how_to_reg" type="submit" disabled={loading}>
+          <M3Button variant="filled" icon="how_to_reg" type="submit" disabled={loading || lookupsError !== null}>
             {loading ? t('btn_processing') : t('btn_complete_checkin')}
           </M3Button>
         </div>

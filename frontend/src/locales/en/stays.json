@@ -63,6 +63,7 @@
   "walkin_placeholder_guest": "Search guest by name...",
   "walkin_label_guest": "Primary Guest",
   "walkin_no_rooms": "No available rooms at the moment",
+  "lookups_load_title": "We couldn't load the country and document lists",
   "walkin_err_room_required": "Please select a room",
   "walkin_err_guest_required": "Please select a primary guest",
   "walkin_err_checkout_required": "Please enter the expected check-out date",

@@ -63,6 +63,7 @@
   "walkin_placeholder_guest": "Cerca ospite per nome...",
   "walkin_label_guest": "Ospite principale",
   "walkin_no_rooms": "Nessuna camera disponibile al momento",
+  "lookups_load_title": "Non siamo riusciti a caricare gli elenchi di paesi e documenti",
   "walkin_err_room_required": "Selezionare una camera",
   "walkin_err_guest_required": "Selezionare l'ospite principale",
   "walkin_err_checkout_required": "Inserire la data prevista di check-out",

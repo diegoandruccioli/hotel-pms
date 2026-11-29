@@ -16,6 +16,8 @@ export interface RoomingListRowState {
 interface RoomingListRowProps {
   row: RoomingListRowState;
   availableRooms: RoomResponse[];
+  /** The room list could not be loaded: the form says so once, so the row must not claim there are none. */
+  roomsUnavailable?: boolean;
   roomTakenElsewhere: (roomId: string) => boolean;
   openMasterFolio: boolean;
   onChange: (tempId: string, patch: Partial<RoomingListRowState>) => void;
@@ -24,7 +26,7 @@ interface RoomingListRowProps {
 }
 
 export const RoomingListRow = memo(({
-  row, availableRooms, roomTakenElsewhere, openMasterFolio, onChange, onRemove, canRemove,
+  row, availableRooms, roomsUnavailable = false, roomTakenElsewhere, openMasterFolio, onChange, onRemove, canRemove,
 }: RoomingListRowProps) => {
   const { t } = useTranslation('common');
 
@@ -101,7 +103,7 @@ export const RoomingListRow = memo(({
           />
         )}
       </div>
-      {roomOptions.length === 0 && (
+      {roomOptions.length === 0 && !roomsUnavailable && (
         <p className="text-xs text-on-surface-variant flex items-center gap-1">
           <MaterialIcon name="info" size={14} />
           {t('no_rooms_available')}

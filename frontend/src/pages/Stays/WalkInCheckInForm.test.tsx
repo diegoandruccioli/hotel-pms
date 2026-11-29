@@ -92,6 +92,46 @@ describe('WalkInCheckInForm', () => {
     expect(screen.getByLabelText(/walkin_label_checkout_date/i)).toBeInTheDocument();
   });
 
+  it('tells the rooms could not be loaded, instead of saying there are none, and retries', async () => {
+    vi.mocked(stayService.getAvailableRooms).mockRejectedValueOnce(new Error('boom'));
+    renderComponent();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('common:rooms_load_title');
+    expect(screen.queryByText('walkin_no_rooms')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'walkin_btn_checkin' })).toBeDisabled();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'try_again' }));
+
+    expect(await screen.findByLabelText(/walkin_label_room/i)).toBeInTheDocument();
+    expect(screen.queryByText('common:rooms_load_title')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'walkin_btn_checkin' })).toBeEnabled();
+  });
+
+  it('still says there are no rooms when the list loaded and is really empty', async () => {
+    vi.mocked(stayService.getAvailableRooms).mockResolvedValue([]);
+    renderComponent();
+    expect(await screen.findByText('walkin_no_rooms')).toBeInTheDocument();
+    expect(screen.queryByText('common:rooms_load_title')).not.toBeInTheDocument();
+  });
+
+  it('tells the country and document lists could not be loaded, blocks the check-in and retries', async () => {
+    vi.mocked(stayService.getLookupTipdoc).mockRejectedValueOnce(new Error('boom'));
+    const { container } = renderComponent();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('lookups_load_title');
+    expect(screen.getByRole('button', { name: 'walkin_btn_checkin' })).toBeDisabled();
+
+    vi.mocked(stayService.getLookupTipdoc).mockResolvedValue([PASOR_TIPDOC]);
+    fireEvent.click(within(alert).getByRole('button', { name: 'try_again' }));
+
+    await waitFor(() => expect(screen.queryByText('lookups_load_title')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'walkin_btn_checkin' })).toBeEnabled();
+    const docType = container.querySelector('select[name="documentType"]') as HTMLSelectElement;
+    expect(within(docType).getByText(/PASOR/)).toBeInTheDocument();
+  });
+
   it('renders the title as h1 and no <main> of its own (the layout owns the landmark)', async () => {
     const { container } = renderComponent();
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'walkin_title' })).toHaveAttribute('id', 'walkin-title'));
