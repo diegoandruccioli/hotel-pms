@@ -46,6 +46,22 @@ describe('MenuSection', () => {
     expect(await screen.findByText('menu_no_items')).toBeInTheDocument();
   });
 
+  it('says the menu could not be loaded, instead of saying it is empty, and retries', async () => {
+    vi.mocked(fbService.getMenuItems).mockRejectedValueOnce(new Error('boom'));
+    renderWithQuery(<MenuSection />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('order_menu_load_title');
+    expect(screen.queryByText('menu_no_items')).not.toBeInTheDocument();
+
+    vi.mocked(fbService.getMenuItems).mockResolvedValue([ITEM]);
+    fireEvent.click(within(alert).getByRole('button', { name: 'try_again' }));
+
+    expect(await screen.findByText('Espresso')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(fbService.getMenuItems).toHaveBeenCalledTimes(2);
+  });
+
   it('names the item in the delete confirmation and keeps it when cancelled', async () => {
     vi.mocked(fbService.getMenuItems).mockResolvedValue([ITEM]);
     renderWithQuery(<MenuSection />);
