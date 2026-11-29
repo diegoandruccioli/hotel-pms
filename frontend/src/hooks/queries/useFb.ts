@@ -11,10 +11,9 @@ export function useOrders() {
 
 /** RECEPTIONIST never sees the menu-management card, so `enabled` skips the
  * request entirely instead of fetching and discarding it — matching the
- * original `if (!isAdminOrOwner) return;` guard. A failure here was always
- * silently ignored (the admin menu card just shows nothing) rather than
- * surfaced as a page-level error, since it's a secondary panel, not the
- * page's main content. */
+ * original `if (!isAdminOrOwner) return;` guard. A failure is not a page-level
+ * error (it's a secondary panel), but the caller must still show it: an
+ * unreadable menu must not pass for an empty one (see MenuSection). */
 export function useMenuItems(enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.menuItems.all,

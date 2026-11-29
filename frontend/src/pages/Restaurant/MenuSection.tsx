@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MenuItemResponse } from '../../types';
 import { MaterialIcon } from '../../components/MaterialIcon';
+import { LoadErrorAlert } from '../../components/LoadErrorAlert';
 import {
   M3Button, M3Card, M3ConfirmDialog, M3DataTable, M3EmptyState, M3RowActionsMenu, M3StatusChip, type RowAction,
 } from '../../components/m3';
@@ -62,8 +63,15 @@ export const MenuSection = memo(() => {
   const [sortField, setSortField] = useState(DEFAULT_MENU_SORT_FIELD);
   const [sortDesc, setSortDesc] = useState(false);
 
-  const { data: menuItemsData } = useMenuItems(true);
+  const {
+    data: menuItemsData, isError: menuIsError, error: menuError, refetch: refetchMenu,
+  } = useMenuItems(true);
   const menuItems = menuItemsData ?? EMPTY_MENU_ITEMS;
+  // A failed refresh keeps the list already on screen; only a menu never read is reported as unreadable.
+  const menuLoadFailed = menuIsError && menuItemsData === undefined;
+  const handleRetryMenu = useCallback(() => {
+    void refetchMenu();
+  }, [refetchMenu]);
 
   const handleMenuSaved = useCallback(() => {
     setMenuFormTarget(null);
@@ -166,7 +174,9 @@ export const MenuSection = memo(() => {
             {tMenu('menu_add_item')}
           </M3Button>
         </div>
-        {menuItems.length === 0 ? (
+        {menuLoadFailed ? (
+          <LoadErrorAlert title={t('order_menu_load_title')} error={menuError} onRetry={handleRetryMenu} />
+        ) : menuItems.length === 0 ? (
           <M3EmptyState icon="menu_book" title={tMenu('menu_no_items')} className="py-6" />
         ) : (
           <M3DataTable
