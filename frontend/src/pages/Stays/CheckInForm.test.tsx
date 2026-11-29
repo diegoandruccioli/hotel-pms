@@ -1,5 +1,5 @@
 import { createElement, Fragment, type ReactNode } from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderGuarded } from '../../test-utils/renderGuarded';
 /* eslint-disable react-perf/jsx-no-new-array-as-prop */
@@ -106,6 +106,23 @@ describe('CheckInForm', () => {
     renderComponent(2);
     await waitFor(() => expect(screen.getByText('checkin_title')).toBeInTheDocument());
     expect(screen.getAllByText('guest_number')).toHaveLength(2);
+  });
+
+  it('tells the country and document lists could not be loaded, blocks the check-in and retries', async () => {
+    vi.mocked(stayService.getLookupStati).mockRejectedValueOnce(new Error('boom'));
+    const { container } = renderComponent(1);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('lookups_load_title');
+    expect(screen.getByRole('button', { name: 'btn_complete_checkin' })).toBeDisabled();
+
+    vi.mocked(stayService.getLookupTipdoc).mockResolvedValue([{ codice: 'PASOR', descrizione: 'PASSAPORTO ORDINARIO' }]);
+    fireEvent.click(within(alert).getByRole('button', { name: 'try_again' }));
+
+    await waitFor(() => expect(screen.queryByText('lookups_load_title')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'btn_complete_checkin' })).toBeEnabled();
+    const docType = container.querySelector('select[name="documentType"]') as HTMLSelectElement;
+    expect(within(docType).getByText(/PASOR/)).toBeInTheDocument();
   });
 
   it('shows the pre-flight city-tax banner when the tourist tax is not configured', async () => {

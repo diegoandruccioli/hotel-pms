@@ -17,6 +17,7 @@ const baseRow: RoomingListRowState = {
   tempId: 'row-1', guest: null, roomId: '', expectedGuests: 1, billedToMasterFolio: false,
 };
 
+const NO_ROOMS: never[] = [];
 const noneTaken = () => false;
 const allTaken = () => true;
 
@@ -127,5 +128,22 @@ describe('RoomingListRow', () => {
     );
 
     expect(screen.getByText('no_rooms_available')).toBeInTheDocument();
+  });
+
+  it('should not claim there are no rooms when the rooms could not be loaded', () => {
+    render(
+      <RoomingListRow
+        row={baseRow}
+        availableRooms={NO_ROOMS}
+        roomsUnavailable
+        roomTakenElsewhere={noneTaken}
+        openMasterFolio={false}
+        onChange={vi.fn()}
+        onRemove={vi.fn()}
+        canRemove
+      />,
+    );
+
+    expect(screen.queryByText('no_rooms_available')).not.toBeInTheDocument();
   });
 });

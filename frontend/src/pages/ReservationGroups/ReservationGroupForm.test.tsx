@@ -1,6 +1,6 @@
 /* eslint-disable react-perf/jsx-no-new-function-as-prop -- test-only mock component, not the real perf-sensitive render path */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { createElement, Fragment, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -95,6 +95,25 @@ describe('ReservationGroupForm', () => {
       fireEvent.click(screen.getByText('leave page'));
       expect(router.state.location.pathname).toBe('/elsewhere');
     });
+  });
+
+  it('tells the available rooms could not be loaded, blocks the booking and retries', async () => {
+    vi.mocked(inventoryService.getAvailableRooms).mockRejectedValueOnce(new Error('boom'));
+    render(<MemoryRouter><ReservationGroupForm /></MemoryRouter>);
+
+    fireEvent.change(screen.getByLabelText('label_checkin_date'), { target: { value: '2026-10-01' } });
+    fireEvent.change(screen.getByLabelText('label_checkout_date'), { target: { value: '2026-10-03' } });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('rooms_load_title');
+    expect(screen.queryByText('no_rooms_available')).not.toBeInTheDocument();
+    expect(screen.getByText('create_group').closest('button')).toBeDisabled();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'try_again' }));
+
+    await waitFor(() => expect(screen.queryByText('rooms_load_title')).not.toBeInTheDocument());
+    expect(inventoryService.getAvailableRooms).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('create_group').closest('button')).toBeEnabled();
   });
 
   it('should submit a new group with one room', async () => {
