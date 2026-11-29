@@ -15,7 +15,9 @@ test.describe('Blocco 3 — Reservations', () => {
     const search = page.getByRole('searchbox');
     await search.fill('zzz-no-such-guest-zzz');
     await page.waitForTimeout(500);
-    await expect(page.getByRole('row')).toHaveCount(2); // header row + empty-state row
+    // With a search active the table gives way to an empty state offering a way out.
+    await expect(page.getByTestId('reservations-show-all-btn')).toBeVisible();
+    await expect(page.getByRole('row')).toHaveCount(0);
     guard.checkpoint('search with no matches shows empty state, no crash');
     await search.fill('');
 
@@ -83,7 +85,7 @@ test.describe('Blocco 3 — Reservations', () => {
     await page.getByRole('menuitem', { name: /^(Elimina|Delete)$/ }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: /^conferma$|^confirm$/i }).click();
+    await dialog.getByRole('button', { name: /^(elimina prenotazione|delete reservation)$/i }).click();
     await expect(dialog).not.toBeVisible({ timeout: 5000 });
     guard.checkpoint('reservation deleted');
   });
