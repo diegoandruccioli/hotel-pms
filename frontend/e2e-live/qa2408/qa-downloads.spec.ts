@@ -151,15 +151,17 @@ test.describe('QA 2026-08-24 — download verification', () => {
     test.setTimeout(45_000);
     setContext('/owner-dashboard', 'download-owner-csv');
     await page.goto('/owner-dashboard');
-    // #export-csv-btn only renders once `report` state is populated, which
+    // The export button only renders once `report` state is populated, which
     // requires clicking "generate report" first — it is not auto-fetched on
     // mount (separate from the KPI trend chart, which auto-loads and 500s —
     // see REPORT.md; that failure does not block this button, this was a
     // test bug: the load step was simply missing).
     await page.locator('#load-report-btn').click();
-    await page.locator('#export-csv-btn').waitFor({ state: 'visible', timeout: 15_000 });
+
+    const exportButton = page.getByRole('button', { name: /^(Esporta CSV|Export CSV)$/ });
+    await exportButton.waitFor({ state: 'visible', timeout: 15_000 });
     const downloadPromise = page.waitForEvent('download', { timeout: 15_000 });
-    await page.locator('#export-csv-btn').click();
+    await exportButton.click();
     const download = await downloadPromise;
     const csvPath = path.join(DOWNLOAD_DIR, download.suggestedFilename());
     await download.saveAs(csvPath);
