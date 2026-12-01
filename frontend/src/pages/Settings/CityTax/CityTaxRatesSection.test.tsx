@@ -99,6 +99,7 @@ describe('CityTaxRatesSection', () => {
       category: '4_STAR', amountPerNight: 2.5, maxTaxableNights: 7, exemptUnderAge: 14,
       validFrom: '2026-06-01', note: undefined,
     }));
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith('city_tax_rate_added', 'success'));
   });
 
   // Two distinct 400s exist server-side (CITY_TAX_COMUNE_NOT_CONFIGURED vs.

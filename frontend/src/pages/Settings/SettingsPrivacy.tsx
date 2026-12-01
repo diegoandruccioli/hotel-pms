@@ -76,7 +76,7 @@ export const SettingsPrivacy = () => {
       const updated = await guestService.updatePrivacySettings({ guestRetentionYears: years });
       setSettings(updated);
       setRetentionYears(String(updated.guestRetentionYears));
-      addToast(t('save'), 'success');
+      addToast(t('privacy_retention_saved'), 'success');
     } catch (err: unknown) {
       addToast(getErrorMessage(err, t('privacy_err_save')), 'error');
     } finally {

@@ -62,7 +62,7 @@ describe('CityTaxApplicabilitySection', () => {
 
     await waitFor(() => expect(stayService.updateCityTaxApplicability)
       .toHaveBeenCalledWith({ applicability: 'APPLICABLE' }));
-    expect(mockAddToast).toHaveBeenCalledWith('save', 'success');
+    expect(mockAddToast).toHaveBeenCalledWith('city_tax_applicability_saved', 'success');
   });
 
   it('reverts the selection and shows an error toast when saving fails', async () => {

@@ -83,7 +83,7 @@ export const HotelCategorySection = () => {
     setSaving(true);
     try {
       await stayService.recordHotelCategory(result.data);
-      addToast(t('save'), 'success');
+      addToast(t('hotel_category_added'), 'success');
       setFormData(EMPTY_CATEGORY_FORM);
       await loadHistory();
     } catch (err: unknown) {

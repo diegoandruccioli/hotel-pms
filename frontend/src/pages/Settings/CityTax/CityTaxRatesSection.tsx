@@ -110,7 +110,7 @@ export const CityTaxRatesSection = () => {
     setSaving(true);
     try {
       await stayService.createCityTaxRate(result.data);
-      addToast(t('save'), 'success');
+      addToast(t('city_tax_rate_added'), 'success');
       setFormData(EMPTY_RATE_FORM);
       await loadRates();
     } catch (err: unknown) {
