@@ -47,7 +47,7 @@ export const CityTaxApplicabilitySection = () => {
     setSaving(true);
     try {
       await stayService.updateCityTaxApplicability({ applicability: next });
-      addToast(t('save'), 'success');
+      addToast(t('city_tax_applicability_saved'), 'success');
     } catch (err: unknown) {
       setApplicability(previous);
       addToast(getErrorMessage(err, t('city_tax_err_save')), 'error');

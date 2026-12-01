@@ -114,6 +114,7 @@ describe('HotelCategorySection', () => {
       category: '4_STAR', validFrom: '2026-06-01',
     }));
     expect(stayService.getHotelCategoryHistory).toHaveBeenCalledTimes(2);
+    expect(mockAddToast).toHaveBeenCalledWith('hotel_category_added', 'success');
   });
 
   it('blocks submission when the category field is blank', async () => {

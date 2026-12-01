@@ -102,7 +102,7 @@ describe('SettingsPrivacy', () => {
 
     await waitFor(() => expect(guestService.updatePrivacySettings)
       .toHaveBeenCalledWith({ guestRetentionYears: 7 }));
-    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith('save', 'success'));
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith('privacy_retention_saved', 'success'));
   });
 
   describe('unsaved changes guard', () => {
@@ -133,7 +133,7 @@ describe('SettingsPrivacy', () => {
       const years = screen.getByDisplayValue('5');
       fireEvent.change(years, { target: { value: '8' } });
       fireEvent.click(screen.getByRole('button', { name: 'save' }));
-      await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith('save', 'success'));
+      await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith('privacy_retention_saved', 'success'));
       await waitFor(() => expect(screen.getByRole('button', { name: 'save' })).toBeEnabled());
 
       fireEvent.click(screen.getByText('leave page'));
