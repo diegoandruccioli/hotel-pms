@@ -171,13 +171,13 @@ const SortableHeaderCell = memo(({ columnId, label, canSort, direction, onToggle
     <th
       scope="col"
       aria-sort={!canSort ? undefined : direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : 'none'}
-      className="py-3.5 px-4 text-left text-xs font-medium font-body text-on-surface-variant uppercase tracking-wider first:pl-6 last:pr-6"
+      className="py-3.5 px-4 text-left text-xs font-medium font-body text-on-surface-variant first:pl-6 last:pr-6"
     >
       {canSort ? (
         <button
           type="button"
           onClick={handleClick}
-          className="inline-flex items-center gap-1 hover:text-on-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
+          className="inline-flex items-center gap-1 min-h-11 min-w-11 -my-3.5 sm:pointer-fine:min-h-0 sm:pointer-fine:min-w-0 sm:pointer-fine:my-0 sm:pointer-fine:relative sm:pointer-fine:after:absolute sm:pointer-fine:after:inset-x-0 sm:pointer-fine:after:-inset-y-3 hover:text-on-surface focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
         >
           {label}
           <MaterialIcon

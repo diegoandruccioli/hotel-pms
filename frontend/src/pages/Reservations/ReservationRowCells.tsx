@@ -27,17 +27,27 @@ export const RoomsCell = ({ reservation, rooms }: { reservation: ReservationResp
   return <span className="text-on-surface-variant font-medium">{roomNumbers}</span>;
 };
 
-export const GuestsCountCell = ({ reservation }: { reservation: ReservationResponse }) => (
-  <div className={cn(
-    'font-medium flex items-center gap-1.5',
-    (reservation.actualGuests || 0) < reservation.expectedGuests ? 'text-secondary' :
-    (reservation.actualGuests || 0) > reservation.expectedGuests ? 'text-error' :
-    'text-on-surface'
-  )}>
-    <MaterialIcon name="group" size={18} />
-    <span>{reservation.actualGuests || 0} / {reservation.expectedGuests}</span>
-  </div>
-);
+export const GuestsCountCell = ({ reservation }: { reservation: ReservationResponse }) => {
+  const { t } = useTranslation('common');
+  const actual = reservation.actualGuests || 0;
+  // The colour only hints at a mismatch; the words say what "0 / 1" counts, for screen readers and on hover.
+  const label = t('reservation_guests_checked_in', { actual, expected: reservation.expectedGuests });
+  return (
+    <div
+      title={label}
+      className={cn(
+        'font-medium flex items-center gap-1.5',
+        actual < reservation.expectedGuests ? 'text-secondary' :
+        actual > reservation.expectedGuests ? 'text-error' :
+        'text-on-surface'
+      )}
+    >
+      <MaterialIcon name="group" size={18} />
+      <span aria-hidden="true">{actual} / {reservation.expectedGuests}</span>
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+};
 
 interface StatusCellProps {
   reservation: ReservationResponse;
@@ -65,7 +75,7 @@ export const StatusCell = ({ reservation, onRetryConfirmationEmail, retryingEmai
             onClick={handleRetry}
             disabled={retryingEmail === reservation.id}
             aria-label={t('retry_confirmation_email')}
-            className="flex items-center justify-center w-10 h-10 rounded-shape-full text-error hover:bg-error/12 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-error disabled:opacity-50"
+            className="flex items-center justify-center size-11 sm:pointer-fine:size-10 rounded-shape-full text-error hover:bg-error/12 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-error disabled:opacity-50"
           >
             <MaterialIcon name={retryingEmail === reservation.id ? 'progress_activity' : 'refresh'} size={16} />
           </button>
@@ -151,7 +161,7 @@ export const GuestNameCell = ({ name, groupId }: { name?: string; groupId?: stri
           to={`/reservations/groups/${groupId}`}
           aria-label={t('reservation_group_link')}
           title={t('reservation_group_link')}
-          className="inline-flex items-center justify-center w-10 h-10 rounded-shape-full text-primary hover:bg-primary/8 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
+          className="inline-flex items-center justify-center size-11 sm:pointer-fine:size-10 rounded-shape-full text-primary hover:bg-primary/8 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
         >
           <MaterialIcon name="groups" size={18} />
         </Link>

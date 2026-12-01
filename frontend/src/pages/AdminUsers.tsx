@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useCallback, useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { SortingState } from '@tanstack/react-table';
 import type { UserResponse } from '../types';
@@ -10,6 +10,7 @@ import { M3DataTable } from '../components/m3';
 import { M3FilterChip } from '../components/m3';
 import { M3LoadingState } from '../components/m3';
 import { M3EmptyState } from '../components/m3';
+import { M3ErrorState } from '../components/m3';
 import { SettingsPageHeader } from '../components/SettingsPageHeader';
 import { useToastStore } from '../store';
 import { useAuthStore } from '../store';
@@ -18,10 +19,10 @@ import { getErrorMessage } from '../utils';
 import { CreateUserModal } from './AdminUsers/CreateUserModal';
 import { ResetPasswordModal } from './AdminUsers/ResetPasswordModal';
 import { useUserColumns } from './AdminUsers/useUserColumns';
-
-type UserFilter = 'ALL' | 'ADMIN' | 'OWNER' | 'RECEPTIONIST' | 'DEACTIVATED';
-
-const USER_FILTERS: readonly UserFilter[] = ['ALL', 'ADMIN', 'OWNER', 'RECEPTIONIST', 'DEACTIVATED'];
+import {
+  USER_FILTERS, readUserListParams, userListParamsToSearch,
+  type UserFilter, type UserListParams, type UserSortField,
+} from './AdminUsers/userListParams';
 
 const FILTER_LABEL_KEYS: Record<UserFilter, string> = {
   ALL: 'filter_all',
@@ -44,8 +45,6 @@ const ROLE_DESCRIPTIONS = [
 ] as const;
 
 const EMPTY_USERS: UserResponse[] = [];
-const DEFAULT_SORT_FIELD = 'username';
-const DEFAULT_SORT_DIR: 'asc' | 'desc' = 'asc';
 
 function compareUsers(a: UserResponse, b: UserResponse, field: string): number {
   switch (field) {
@@ -62,7 +61,7 @@ export function AdminUsers() {
   const { addToast } = useToastStore();
   const currentUser = useAuthStore((s) => s.user);
   const handleBack = useCallback(() => navigate(-1), [navigate]);
-  const { data: usersData, isLoading: loading, isError: loadFailed } = useUsersList();
+  const { data: usersData, isLoading: loading, error: loadError, refetch } = useUsersList();
   const users = usersData ?? EMPTY_USERS;
   const toggleUserMutation = useToggleUserActive();
   const addUserToCache = useAddUserToCache();
@@ -70,18 +69,23 @@ export function AdminUsers() {
   const [resetTarget, setResetTarget] = useState<UserResponse | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<UserResponse | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filter, setFilter] = useState<UserFilter>('ALL');
-  const [sortField, setSortField] = useState(DEFAULT_SORT_FIELD);
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(DEFAULT_SORT_DIR);
+  // Role filter and sort live in the URL (back, refresh and shared links keep them); the search
+  // text does not, because it holds usernames and emails.
+  const [urlParams, setUrlParams] = useSearchParams();
+  const { filter, sortField, sortDir } = readUserListParams(urlParams);
+  const updateList = useCallback((patch: Partial<UserListParams>) => {
+    setUrlParams(userListParamsToSearch({ filter, sortField, sortDir, ...patch }), { replace: true });
+  }, [setUrlParams, filter, sortField, sortDir]);
+  const handleFilterSelect = useCallback((value: UserFilter) => updateList({ filter: value }), [updateList]);
 
   const openCreate = useCallback(() => setShowCreate(true), []);
   const closeCreate = useCallback(() => setShowCreate(false), []);
   const openReset = useCallback((u: UserResponse) => setResetTarget(u), []);
   const closeReset = useCallback(() => setResetTarget(null), []);
 
-  useEffect(() => {
-    if (loadFailed) addToast(t('err_load_failed'), 'error');
-  }, [loadFailed, addToast, t]);
+  // A failed refetch keeps the list already on screen; only a list never loaded gets the retry state.
+  const retryLoad = useCallback(() => { void refetch(); }, [refetch]);
+  const loadFailure = usersData === undefined && loadError ? getErrorMessage(loadError, t('users_load_hint')) : null;
 
   const handleCreated = useCallback(
     (u: UserResponse) => {
@@ -157,9 +161,8 @@ export function AdminUsers() {
   );
 
   const handleSortingChange = useCallback((next: SortingState) => {
-    setSortField(next[0].id);
-    setSortDir(next[0].desc ? 'desc' : 'asc');
-  }, []);
+    updateList({ sortField: next[0].id as UserSortField, sortDir: next[0].desc ? 'desc' : 'asc' });
+  }, [updateList]);
 
   const getUserRowId = useCallback((u: UserResponse) => u.id, []);
 
@@ -185,6 +188,13 @@ export function AdminUsers() {
 
       {loading ? (
         <M3LoadingState label={t('loading', { ns: 'common' })} />
+      ) : loadFailure !== null ? (
+        <M3ErrorState
+          title={t('users_load_title')}
+          message={loadFailure}
+          retryLabel={t('try_again', { ns: 'common' })}
+          onRetry={retryLoad}
+        />
       ) : users.length === 0 ? (
         <M3EmptyState icon="manage_accounts" title={t('no_users')} className="bg-surface rounded-shape-md shadow-elevation-1" />
       ) : (
@@ -203,7 +213,7 @@ export function AdminUsers() {
                   value={value}
                   selected={filter === value}
                   label={t(FILTER_LABEL_KEYS[value])}
-                  onValueSelect={setFilter}
+                  onValueSelect={handleFilterSelect}
                 />
               ))}
             </ListToolbar>

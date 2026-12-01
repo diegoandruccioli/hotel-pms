@@ -206,6 +206,38 @@ public interface StayRepository extends JpaRepository<Stay, UUID> {
             LocalDate departureFrom, LocalDate departureTo, Collection<Boolean> failedFlags, Pageable pageable);
 
     /**
+     * Combinable list search over a hotel's stays: stored statuses, an optional exact expected
+     * check-out day, an Alloggiati-failed-only switch and an optional free-text pattern matched
+     * against the denormalized guest name and room number. Unlike the date-window finders above,
+     * no check-in window is applied, so a stay without an actual check-in time can still match.
+     *
+     * <p>{@code pattern} is a lower-cased {@code LIKE} pattern whose wildcards are already built
+     * and whose literal {@code %}, {@code _} and {@code !} are escaped with {@code !}.
+     *
+     * @param hotelId     the hotel UUID (tenant isolation)
+     * @param statuses    stay statuses to include
+     * @param departingOn when set, only stays expected to check out on that day
+     * @param failedOnly  when {@code true}, only stays whose last Alloggiati send failed
+     * @param pattern     lower-cased {@code LIKE} pattern, or {@code null} to skip the text filter
+     * @param pageable    the pagination and sorting parameters
+     * @return a page of matching stays for that hotel
+     */
+    @Query("SELECT s FROM Stay s WHERE s.hotelId = :hotelId "
+            + "AND s.status IN :statuses "
+            + "AND (CAST(:departingOn AS date) IS NULL OR s.expectedCheckOutDate = :departingOn) "
+            + "AND (:failedOnly = false OR s.alloggiatiSendFailed = true) "
+            + "AND (CAST(:pattern AS string) IS NULL "
+            + "OR LOWER(COALESCE(s.guestDisplayName, '')) LIKE :pattern ESCAPE '!' "
+            + "OR LOWER(COALESCE(s.roomNumber, '')) LIKE :pattern ESCAPE '!')")
+    Page<Stay> searchByHotelId(
+            @Param("hotelId") @NonNull UUID hotelId,
+            @Param("statuses") @NonNull Collection<StayStatus> statuses,
+            @Param("departingOn") LocalDate departingOn,
+            @Param("failedOnly") boolean failedOnly,
+            @Param("pattern") String pattern,
+            @NonNull Pageable pageable);
+
+    /**
      * Checks whether a reservation has a stay in the given status, scoped to a
      * hotel. Used by {@code ReservationServiceImpl.updateReservation} to reject
      * a dates/rooms edit once check-in has already created a stay from this
@@ -295,6 +327,12 @@ public interface StayRepository extends JpaRepository<Stay, UUID> {
      * no checkout yet) and {@code CHECKED_OUT} stays count; only those two
      * statuses represent a room that was physically occupied.
      *
+     * <p>Only stays on <em>active</em> rooms count (the {@code rooms} join): the KPI report divides
+     * by the number of active rooms, and a native query does not get {@code Room}'s
+     * {@code @SQLRestriction}, so stays left open on rooms since deleted (soft delete) used to
+     * inflate the numerator far past 100% (1986% seen in dev with leftover E2E data). A room that
+     * is deactivated therefore also drops out of past periods.
+     *
      * <p>This replaces an earlier version that summed a stay's ENTIRE length
      * into whichever single bucket its arrival date fell in, and ignored
      * in-house ({@code CHECKED_IN}) stays entirely — so a window covering
@@ -327,6 +365,7 @@ public interface StayRepository extends JpaRepository<Stay, UUID> {
             + "  AND s.status IN ('CHECKED_IN', 'CHECKED_OUT') "
             + "  AND s.actual_check_in_time::date <= n.night "
             + "  AND (s.actual_check_out_time IS NULL OR s.actual_check_out_time::date > n.night) "
+            + "JOIN rooms r ON r.id = s.room_id AND r.hotel_id = :hotelId AND r.active = true "
             // GROUP BY the output alias, not a second date_trunc(:granularity, ...) —
             // two separate bind-parameter occurrences of the same expression are NOT
             // recognized by Postgres as equal for GROUP BY validity (42803: "column

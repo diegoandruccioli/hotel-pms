@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, memo } from 'react';
+import { useState, useCallback, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { M3ConfirmDialog } from '../../components/m3';
 import { M3Dialog } from '../../components/m3';
 import { M3Button } from '../../components/m3';
 import { M3LoadingState } from '../../components/m3';
+import { M3ErrorState } from '../../components/m3';
 import { useToastStore } from '../../store';
 import { stayService } from '../../services';
 import { useAlloggiatiLookups, useStayDetail } from '../../hooks/queries';
@@ -15,6 +16,7 @@ import { GuestFieldSection } from './GuestFieldSection';
 import { StayGuestRow } from './StayGuestRow';
 import { emptyGuest, toIdentifiableGuest, toRequest, validateSingleGuest } from './stayGuestFieldHelpers';
 import type { IdentifiableGuest } from './stayGuestFieldHelpers';
+import { useDiscardGuard } from '../../hooks/useDiscardGuard';
 
 const EMPTY_STATI: AlloggiatiStato[] = [];
 const EMPTY_TIPDOC: AlloggiatiTipdoc[] = [];
@@ -36,7 +38,9 @@ export const StayGuestManagerDialog = memo(({ stayId, onClose }: StayGuestManage
   const stati = lookups.stati.data ?? EMPTY_STATI;
   const tipdoc = lookups.tipdoc.data ?? EMPTY_TIPDOC;
   const loading = !!stayId && (stayQuery.isLoading || lookups.stati.isLoading || lookups.tipdoc.isLoading);
-  const loadError = stayQuery.error ?? lookups.stati.error ?? lookups.tipdoc.error;
+  // Only data never loaded blocks the dialog; a failed background refresh keeps what is on screen.
+  const neverLoaded = stayQuery.data === undefined || lookups.stati.data === undefined || lookups.tipdoc.data === undefined;
+  const loadError = neverLoaded ? (stayQuery.error ?? lookups.stati.error ?? lookups.tipdoc.error) : null;
 
   const [formGuest, setFormGuest] = useState<IdentifiableGuest | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -51,9 +55,13 @@ export const StayGuestManagerDialog = memo(({ stayId, onClose }: StayGuestManage
   const { refetch: refetchStay } = stayQuery;
   const refreshStay = useCallback(async () => { await refetchStay(); }, [refetchStay]);
 
-  useEffect(() => {
-    if (loadError) addToast(getErrorMessage(loadError, t('err_load_guests')), 'error');
-  }, [loadError, addToast, t]);
+  const { refetch: refetchStati } = lookups.stati;
+  const { refetch: refetchTipdoc } = lookups.tipdoc;
+  const retryLoad = useCallback(() => {
+    void refetchStay();
+    void refetchStati();
+    void refetchTipdoc();
+  }, [refetchStay, refetchStati, refetchTipdoc]);
 
   const closeAndReset = useCallback(() => {
     setFormGuest(null);
@@ -66,23 +74,38 @@ export const StayGuestManagerDialog = memo(({ stayId, onClose }: StayGuestManage
     onClose();
   }, [onClose, queryClient]);
 
+  // The guest form as it was opened (empty, or the guest being edited), to tell what was typed since.
+  const [formBaseline, setFormBaseline] = useState<string | null>(null);
+
   const handleOpenAdd = useCallback(() => {
-    setFormGuest(emptyGuest(false));
+    const guest = emptyGuest(false);
+    setFormGuest(guest);
+    setFormBaseline(JSON.stringify(guest));
     setEditingId(null);
     setFormError(null);
   }, []);
 
   const handleOpenEdit = useCallback((guest: StayGuestResponse) => {
-    setFormGuest(toIdentifiableGuest(guest, stati));
+    const form = toIdentifiableGuest(guest, stati);
+    setFormGuest(form);
+    setFormBaseline(JSON.stringify(form));
     setEditingId(guest.id);
     setFormError(null);
   }, [stati]);
 
   const handleCancelForm = useCallback(() => {
     setFormGuest(null);
+    setFormBaseline(null);
     setEditingId(null);
     setFormError(null);
   }, []);
+
+  const formDirty = formGuest !== null && !saving && JSON.stringify(formGuest) !== formBaseline;
+  const subject = t('common:unsaved_subject_stay_guest');
+  const { requestClose, discardDialog } = useDiscardGuard(formDirty, subject, closeAndReset);
+  const { requestClose: requestCancelForm, discardDialog: discardFormDialog } = useDiscardGuard(
+    formDirty, subject, handleCancelForm,
+  );
 
   const handleFormChange = useCallback((_idx: number, patch: Partial<IdentifiableGuest>) => {
     setFormGuest((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -187,14 +210,23 @@ export const StayGuestManagerDialog = memo(({ stayId, onClose }: StayGuestManage
   const guests = stay?.guests ?? [];
 
   return (
+    <>
     <M3Dialog
       open={!!stayId}
       title={t('guest_manager_title', { room: stay?.roomNumber ?? '' })}
       titleId="stay-guest-manager-title"
-      onClose={closeAndReset}
+      onClose={requestClose}
     >
       {loading ? (
         <M3LoadingState label={t('loading')} />
+      ) : loadError ? (
+        <M3ErrorState
+          title={t('guests_load_title')}
+          headingLevel={3}
+          message={getErrorMessage(loadError, t('guests_load_hint'))}
+          retryLabel={t('common:try_again')}
+          onRetry={retryLoad}
+        />
       ) : (
         <div className="space-y-4">
           {!formGuest && guests.map((guest) => (
@@ -228,7 +260,7 @@ export const StayGuestManagerDialog = memo(({ stayId, onClose }: StayGuestManage
               />
               {formError && <p className="text-sm text-error">{formError}</p>}
               <div className="flex justify-end gap-2">
-                <M3Button variant="text" onClick={handleCancelForm} type="button">
+                <M3Button variant="text" onClick={requestCancelForm} type="button">
                   {t('btn_cancel')}
                 </M3Button>
                 <M3Button onClick={handleSaveForm} loading={saving} disabled={saving} type="button">
@@ -257,6 +289,9 @@ export const StayGuestManagerDialog = memo(({ stayId, onClose }: StayGuestManage
         />
       )}
     </M3Dialog>
+    {discardDialog}
+    {discardFormDialog}
+    </>
   );
 });
 StayGuestManagerDialog.displayName = 'StayGuestManagerDialog';

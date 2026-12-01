@@ -55,7 +55,7 @@ test.describe('Blocco 3 — Guests', () => {
     await page.getByRole('menuitem', { name: /^elimina$|^delete$/i }).click();
     const confirmDialog = page.getByRole('dialog').filter({ hasText: /elimina|delete/i });
     await expect(confirmDialog).toBeVisible();
-    await confirmDialog.getByRole('button', { name: /^elimina$|^delete$/i }).click();
+    await confirmDialog.getByRole('button', { name: /^(elimina ospite|delete guest)$/i }).click();
     await expect(confirmDialog).not.toBeVisible({ timeout: 5000 });
     guard.checkpoint('guest deleted');
 

@@ -5,11 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { stayService } from '../../services';
 import { guestService } from '../../services';
 import type {
-  AvailableRoom, AlloggiatiStato, AlloggiatiTipdoc, CityTaxUnassessedReason, StayGuestRequest, TravellerType,
+  AvailableRoom, CityTaxUnassessedReason, StayGuestRequest, TravellerType,
 } from '../../types';
 import type { GuestResponseDTO } from '../../types';
 import { useToastStore } from '../../store';
+import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard';
+import { useRetryableLoad } from '../../hooks/useRetryableLoad';
 import { Alert } from '../../components/Alert';
+import { LoadErrorAlert } from '../../components/LoadErrorAlert';
 import { PageHeader } from '../../components/PageHeader';
 import { M3Button } from '../../components/m3';
 import { M3TextField } from '../../components/m3';
@@ -17,6 +20,7 @@ import { M3Select } from '../../components/m3';
 import { CheckInChecklist } from './CheckInChecklist';
 import { buildCheckInChecklist, buildWalkInItems } from './checkInReadiness';
 import { GuestFieldSection } from './GuestFieldSection';
+import { useStayLookups } from './useStayLookups';
 import {
   emptyGuest,
   profileDocumentPrefill,
@@ -24,9 +28,12 @@ import {
   validateAlloggiatiGuests,
 } from './stayGuestFieldHelpers';
 import type { IdentifiableGuest } from './stayGuestFieldHelpers';
-import { getErrorMessage, todayIsoDate } from '../../utils';
+import { formatGuestName, getErrorMessage, todayIsoDate } from '../../utils';
 
 const GUEST_SEARCH_DEBOUNCE_MS = 300;
+
+const NO_ROOMS: AvailableRoom[] = [];
+const loadAvailableRooms = () => stayService.getAvailableRooms();
 
 // -----------------------------------------------------------------------
 // GuestOption — isolates the onClick binding so the parent map is stable
@@ -44,7 +51,7 @@ const GuestOption = memo(({ guest, selected, onSelect }: GuestOptionProps) => {
     <div role="option" aria-selected={selected}>
       <button type="button" onClick={handleClick}
         className="w-full text-left px-3 py-2 text-sm hover:bg-surface-variant focus:bg-surface-variant focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-inset">
-        {guest.firstName} {guest.lastName}
+        {formatGuestName(guest)}
         {guest.email ? ` · ${guest.email}` : ''}
       </button>
     </div>
@@ -61,7 +68,9 @@ export function WalkInCheckInForm() {
   const navigate = useNavigate();
   const { addToast } = useToastStore();
 
-  const [rooms, setRooms] = useState<AvailableRoom[]>([]);
+  const {
+    data: rooms, loading: roomsLoading, error: roomsError, retry: retryRooms,
+  } = useRetryableLoad(loadAvailableRooms, NO_ROOMS);
   const [selectedRoomId, setSelectedRoomId] = useState('');
   const [guestQuery, setGuestQuery] = useState('');
   const [guestResults, setGuestResults] = useState<GuestResponseDTO[]>([]);
@@ -74,11 +83,9 @@ export function WalkInCheckInForm() {
   const [submitAttempt, setSubmitAttempt] = useState(0);
   const errorRef = useRef<HTMLDivElement>(null);
   const lastGuestIdRef = useRef<string | null>(null);
-  const [roomsLoading, setRoomsLoading] = useState(true);
 
   // Alloggiati lookup tables
-  const [stati, setStati] = useState<AlloggiatiStato[]>([]);
-  const [tipdoc, setTipdoc] = useState<AlloggiatiTipdoc[]>([]);
+  const { stati, tipdoc, error: lookupsError, retry: retryLookups } = useStayLookups();
   // Alloggiati guest data (one primary guest by default, additional guests can be added)
   const [guests, setGuests] = useState<IdentifiableGuest[]>([emptyGuest(true)]);
   const guestSearchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -92,20 +99,6 @@ export function WalkInCheckInForm() {
     stayService.getCityTaxConfigurationStatus()
       .then((status) => setCityTaxWarning(status.configured ? null : (status.reason ?? null)))
       .catch(() => { /* non-blocking */ });
-  }, []);
-
-  useEffect(() => {
-    setRoomsLoading(true);
-    stayService
-      .getAvailableRooms()
-      .then(setRooms)
-      .catch(() => setRooms([]))
-      .finally(() => setRoomsLoading(false));
-  }, []);
-
-  useEffect(() => {
-    stayService.getLookupStati().then(setStati).catch(() => { /* non-blocking */ });
-    stayService.getLookupTipdoc().then(setTipdoc).catch(() => { /* non-blocking */ });
   }, []);
 
   const handleRoomChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -162,7 +155,13 @@ export function WalkInCheckInForm() {
 
   const handleNavigateBack = useCallback(() => navigate('/stays'), [navigate]);
 
+  // Choosing a room, a guest or a date, or editing the guest cards, is work worth keeping.
+  const [guestsEdited, setGuestsEdited] = useState(false);
+  const hasEdits = guestsEdited || selectedRoomId !== '' || selectedGuest !== null || expectedCheckOutDate !== '';
+  const { allowNavigation } = useUnsavedChangesGuard(hasEdits && !loading, t('common:unsaved_subject_walk_in'));
+
   const handleGuestChange = useCallback((index: number, patch: Partial<IdentifiableGuest>) => {
+    setGuestsEdited(true);
     setGuests(prev => {
       const updated = [...prev];
       updated[index] = { ...updated[index], ...patch };
@@ -173,8 +172,14 @@ export function WalkInCheckInForm() {
     });
   }, []);
 
-  const addGuest = useCallback(() => setGuests(prev => [...prev, emptyGuest(false)]), []);
-  const removeGuest = useCallback((index: number) => setGuests(prev => prev.filter((_, i) => i !== index)), []);
+  const addGuest = useCallback(() => {
+    setGuestsEdited(true);
+    setGuests(prev => [...prev, emptyGuest(false)]);
+  }, []);
+  const removeGuest = useCallback((index: number) => {
+    setGuestsEdited(true);
+    setGuests(prev => prev.filter((_, i) => i !== index));
+  }, []);
 
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
@@ -224,6 +229,7 @@ export function WalkInCheckInForm() {
         if (created.cityTaxWarning && created.cityTaxWarning !== 'NOT_APPLICABLE') {
           addToast(t(`city_tax_post_checkin_warning_${created.cityTaxWarning.toLowerCase()}`), 'info');
         }
+        allowNavigation();
         navigate('/stays');
       } catch (err) {
         setError(getErrorMessage(err, t('err_checkin_failed')));
@@ -231,7 +237,7 @@ export function WalkInCheckInForm() {
         setLoading(false);
       }
     },
-    [selectedRoomId, selectedGuest, expectedCheckOutDate, guests, t, navigate, addToast],
+    [selectedRoomId, selectedGuest, expectedCheckOutDate, guests, t, navigate, addToast, allowNavigation],
   );
 
   const guestListLabel = useMemo(() => t('walkin_label_guest'), [t]);
@@ -244,7 +250,7 @@ export function WalkInCheckInForm() {
       checkOutDate: expectedCheckOutDate || undefined,
       extra: buildWalkInItems({
         roomLabel,
-        guestName: selectedGuest ? `${selectedGuest.firstName} ${selectedGuest.lastName}`.trim() : '',
+        guestName: selectedGuest ? formatGuestName(selectedGuest) : '',
         checkOutDate: expectedCheckOutDate,
       }),
     }),
@@ -287,6 +293,8 @@ export function WalkInCheckInForm() {
               <p className="block text-sm font-medium text-on-surface mb-1">{t('walkin_label_room')}</p>
               <p className="text-sm text-on-surface-variant" role="status">{t('walkin_loading_rooms')}</p>
             </>
+          ) : roomsError !== null ? (
+            <LoadErrorAlert title={t('common:rooms_load_title')} error={roomsError} onRetry={retryRooms} />
           ) : rooms.length === 0 ? (
             <>
               <p className="block text-sm font-medium text-on-surface mb-1">{t('walkin_label_room')}</p>
@@ -339,6 +347,9 @@ export function WalkInCheckInForm() {
 
         {/* Alloggiati guest data */}
         <div className="space-y-4">
+          {lookupsError !== null && (
+            <LoadErrorAlert title={t('lookups_load_title')} error={lookupsError} onRetry={retryLookups} />
+          )}
           {guests.map((guest, index) => (
             <GuestFieldSection
               key={guest._id}
@@ -361,7 +372,7 @@ export function WalkInCheckInForm() {
           <M3Button type="button" variant="outlined" onClick={handleNavigateBack} className="flex-1">
             {t('cancel')}
           </M3Button>
-          <M3Button type="submit" loading={loading} disabled={rooms.length === 0} className="flex-1">
+          <M3Button type="submit" loading={loading} disabled={rooms.length === 0 || lookupsError !== null} className="flex-1">
             {loading ? t('btn_processing') : t('walkin_btn_checkin')}
           </M3Button>
         </div>

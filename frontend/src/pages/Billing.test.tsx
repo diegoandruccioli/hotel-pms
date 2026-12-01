@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { format, startOfMonth } from 'date-fns';
+import { useMemo } from 'react';
 import type { ReactElement } from 'react';
 import { renderWithQuery } from '../test-utils';
 import { Billing } from './Billing';
@@ -16,6 +17,24 @@ import type { InvoiceResponse, InvoiceSearchResult } from '../types';
 const ISSUED_NAV_ENTRIES = [{ pathname: '/billing', state: { statusFilter: 'ISSUED' } }];
 
 const INVOICE_LINK_ENTRIES = [{ pathname: '/billing', state: { invoiceId: 'inv-linked' } }];
+
+const LocationProbe = () => {
+  const loc = useLocation();
+  return <output data-testid="location">{`${loc.pathname}${loc.search}`}</output>;
+};
+
+const RouterAt = ({ entry, children }: { entry: string; children: React.ReactNode }) => {
+  const entries = useMemo(() => [entry], [entry]);
+  return <MemoryRouter initialEntries={entries}>{children}</MemoryRouter>;
+};
+
+const renderAt = (entry: string) =>
+  renderWithQuery(
+    <RouterAt entry={entry}>
+      <Billing />
+      <LocationProbe />
+    </RouterAt>,
+  );
 
 const render = (ui: ReactElement) => renderWithQuery(<MemoryRouter>{ui}</MemoryRouter>);
 
@@ -94,15 +113,23 @@ const page = (results: InvoiceSearchResult[], totalPages = 1) =>
 const result = (invoice: InvoiceResponse, guestName: string | null = null): InvoiceSearchResult =>
   ({ invoice, guestName });
 
-const SUMMARY = {
-  startDate: '2026-04-01', endDate: '2026-04-15', totalRevenue: 1200, totalInvoices: 8, paidInvoices: 5, pendingRevenue: 450,
+const ALL_TIME_START = '2000-01-01';
+const ALL_TIME_END = '2099-12-31';
+// Nothing issued this month is still open, yet 450 is open overall: "to collect" must show the latter.
+const MONTH_SUMMARY = {
+  startDate: '2026-04-01', endDate: '2026-04-15', totalRevenue: 1200, totalInvoices: 8, paidInvoices: 8, pendingRevenue: 0,
+};
+const ALL_TIME_SUMMARY = {
+  startDate: ALL_TIME_START, endDate: ALL_TIME_END, totalRevenue: 9000, totalInvoices: 70, paidInvoices: 60, pendingRevenue: 450,
 };
 
 describe('Billing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(useAuthStore).mockReturnValue({ user: { role: 'ADMIN' } } as never);
-    vi.mocked(billingReportService.getOwnerFinancialSummary).mockResolvedValue(SUMMARY);
+    vi.mocked(billingReportService.getOwnerFinancialSummary).mockImplementation(
+      (start: string) => Promise.resolve(start === ALL_TIME_START ? ALL_TIME_SUMMARY : MONTH_SUMMARY),
+    );
   });
 
   it('should show loading spinner initially', () => {
@@ -114,7 +141,20 @@ describe('Billing', () => {
   it('should show the pilot-mode fiscal disclaimer banner (VITE_PILOT_MODE defaults to shown)', () => {
     vi.mocked(billingService.searchInvoices).mockReturnValue(new Promise(() => {}));
     render(<Billing />);
-    expect(screen.getByText('pilot_mode_fiscal_banner')).toBeInTheDocument();
+    expect(screen.getByText('pilot_mode_fiscal_banner_title')).toBeInTheDocument();
+    expect(screen.getByText('pilot_mode_fiscal_banner_details')).toBeInTheDocument();
+  });
+
+  it('should keep the full pilot-mode text behind a closed disclosure until it is opened', async () => {
+    const user = userEvent.setup();
+    vi.mocked(billingService.searchInvoices).mockReturnValue(new Promise(() => {}));
+    render(<Billing />);
+    const disclosure = screen.getByText('pilot_mode_fiscal_banner').closest('details');
+    expect(disclosure).not.toHaveAttribute('open');
+
+    await user.click(screen.getByText('pilot_mode_fiscal_banner_title'));
+
+    expect(disclosure).toHaveAttribute('open');
   });
 
   it('opens filtered on the status carried by the navigation state', async () => {
@@ -268,14 +308,15 @@ describe('Billing', () => {
     });
     render(<Billing />);
     await waitFor(() => screen.getByText('register_payment'));
-    expect(billingReportService.getOwnerFinancialSummary).toHaveBeenCalledTimes(1);
+    // Month and all-time summaries.
+    expect(billingReportService.getOwnerFinancialSummary).toHaveBeenCalledTimes(2);
 
     await user.click(screen.getByText('register_payment'));
     await screen.findByText('register_payment_title');
     await user.click(screen.getByText('confirm_payment'));
 
     await waitFor(
-      () => expect(billingReportService.getOwnerFinancialSummary).toHaveBeenCalledTimes(2),
+      () => expect(billingReportService.getOwnerFinancialSummary).toHaveBeenCalledTimes(4),
       { timeout: 5000 },
     );
   });
@@ -464,15 +505,25 @@ describe('Billing', () => {
     const monthStart = format(startOfMonth(new Date()), 'yyyy-MM-dd');
     const today = format(new Date(), 'yyyy-MM-dd');
 
-    it('shows billed and outstanding amounts for the month to ADMIN/OWNER', async () => {
+    it('shows billed for the month and everything still to collect to ADMIN/OWNER', async () => {
       vi.mocked(billingService.searchInvoices).mockResolvedValueOnce(page([result(ISSUED_INVOICE)]) as never);
       render(<Billing />);
 
       expect(await screen.findByText('billing_kpi_billed')).toBeInTheDocument();
-      expect(screen.getByText('billing_kpi_outstanding')).toBeInTheDocument();
+      expect(screen.getByText('stat_pending_revenue')).toBeInTheDocument();
       expect(screen.getByText(formatCurrency(1200, 'en'))).toBeInTheDocument();
+      // Open credits issued before this month still count (month pending is 0).
       expect(screen.getByText(formatCurrency(450, 'en'))).toBeInTheDocument();
       expect(billingReportService.getOwnerFinancialSummary).toHaveBeenCalledWith(monthStart, today);
+      expect(billingReportService.getOwnerFinancialSummary).toHaveBeenCalledWith(ALL_TIME_START, ALL_TIME_END);
+    });
+
+    it('links the "to collect" card to the issued invoices', async () => {
+      vi.mocked(billingService.searchInvoices).mockResolvedValueOnce(page([result(ISSUED_INVOICE)]) as never);
+      render(<Billing />);
+
+      const card = (await screen.findByText('stat_pending_revenue')).closest('a');
+      expect(card).toHaveAttribute('href', '/billing?status=ISSUED');
     });
 
     it('does not request or show KPIs for RECEPTIONIST (endpoint is owner/admin only)', async () => {
@@ -520,5 +571,91 @@ describe('Billing', () => {
     await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
     const results = await axe(container);
     expect(results).toHaveNoViolations();
+  });
+
+  describe('list state in the URL', () => {
+    it('reads status, sort, page and dates from the query string', async () => {
+      vi.mocked(billingService.searchInvoices).mockResolvedValue(page([result(ISSUED_INVOICE)], 3) as never);
+      renderAt('/billing?status=PAID&sort=totalAmount&dir=asc&page=2&from=2026-08-01&to=2026-08-31');
+      await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+      expect(billingService.searchInvoices).toHaveBeenCalledWith({
+        status: 'PAID', query: '', dateFrom: '2026-08-01', dateTo: '2026-08-31',
+        page: 1, size: 20, sort: 'totalAmount,asc',
+      });
+    });
+
+    it('ignores malformed values in silence', async () => {
+      vi.mocked(billingService.searchInvoices).mockResolvedValue(page([result(ISSUED_INVOICE)]) as never);
+      renderAt('/billing?status=BOGUS&sort=hack&dir=up&page=-4&from=yesterday&to=2026-13');
+      await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+      expect(billingService.searchInvoices).toHaveBeenCalledWith({
+        status: undefined, query: '', dateFrom: undefined, dateTo: undefined,
+        page: 0, size: 20, sort: 'issueDate,desc',
+      });
+    });
+
+    it('writes the status to the URL and drops the page when a chip is picked', async () => {
+      vi.mocked(billingService.searchInvoices).mockResolvedValue(page([result(ISSUED_INVOICE)], 3) as never);
+      renderAt('/billing?page=3');
+      await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+
+      fireEvent.click(screen.getByRole('button', { name: 'invoice_status_PAID' }));
+
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/billing?status=PAID'));
+      expect(screen.getByTestId('location')).not.toHaveTextContent('page=');
+    });
+
+    it('keeps an explicit status=ALL so the old navigation state cannot bring the filter back', async () => {
+      vi.mocked(billingService.searchInvoices).mockResolvedValue(page([result(ISSUED_INVOICE)]) as never);
+      renderWithQuery(
+        <MemoryRouter initialEntries={ISSUED_NAV_ENTRIES}>
+          <Billing />
+          <LocationProbe />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+
+      fireEvent.click(screen.getByRole('button', { name: 'filter_all' }));
+
+      await waitFor(() => expect(billingService.searchInvoices).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: undefined }),
+      ));
+      expect(screen.getByTestId('location')).toHaveTextContent('/billing?status=ALL');
+    });
+
+    it('never puts the search text in the URL', async () => {
+      vi.mocked(billingService.searchInvoices).mockResolvedValue(page([result(ISSUED_INVOICE)]) as never);
+      renderAt('/billing?page=2');
+      await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+
+      fireEvent.change(screen.getByLabelText('invoice_search_placeholder'), { target: { value: 'rossi' } });
+
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/billing?status=ALL'));
+      expect(screen.getByTestId('location')).not.toHaveTextContent('rossi');
+      expect(screen.getByTestId('location')).not.toHaveTextContent('page=');
+    });
+
+    it('offers a way out of a filtered empty list that clears every filter', async () => {
+      vi.mocked(billingService.searchInvoices)
+        .mockResolvedValueOnce(page([]) as never)
+        .mockResolvedValue(page([result(ISSUED_INVOICE)]) as never);
+      renderAt('/billing?status=PAID&from=2026-08-01');
+      expect(await screen.findByText('no_invoices_filtered')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'invoices_show_all' }));
+
+      await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+      expect(billingService.searchInvoices).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: undefined, dateFrom: undefined }),
+      );
+      expect(screen.getByTestId('location')).toHaveTextContent('/billing?status=ALL');
+    });
+
+    it('keeps the plain empty message when no filter is active', async () => {
+      vi.mocked(billingService.searchInvoices).mockResolvedValue(page([]) as never);
+      renderAt('/billing');
+      expect(await screen.findByText('no_invoices')).toBeInTheDocument();
+      expect(screen.queryByText('invoices_show_all')).not.toBeInTheDocument();
+    });
   });
 });

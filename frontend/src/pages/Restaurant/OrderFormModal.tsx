@@ -1,5 +1,5 @@
 import { useFormatters } from '../../hooks';
-import { useState, useEffect, useCallback, memo, useMemo } from 'react';
+import { useState, useCallback, memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { M3Dialog } from '../../components/m3';
 import { M3EmptyState } from '../../components/m3';
@@ -10,11 +10,22 @@ import { MaterialIcon } from '../../components/MaterialIcon';
 import { fbService } from '../../services';
 import { stayService } from '../../services';
 import { useToastStore } from '../../store';
+import { useDiscardGuard } from '../../hooks/useDiscardGuard';
+import { useRetryableLoad } from '../../hooks/useRetryableLoad';
+import { LoadErrorAlert } from '../../components/LoadErrorAlert';
 import { getErrorMessage } from '../../utils';
 import type { MenuItemResponse } from '../../types';
 import type { StayResponse } from '../../types';
 
 const ACTIVE_STAYS_PAGE_SIZE = 500;
+
+const NO_STAYS: StayResponse[] = [];
+const NO_MENU_ITEMS: MenuItemResponse[] = [];
+const loadMenuItems = () => fbService.getMenuItems();
+const loadActiveStays = () =>
+  stayService
+    .getAllStays(0, ACTIVE_STAYS_PAGE_SIZE)
+    .then((page) => page.content.filter((s) => s.status === 'CHECKED_IN'));
 
 interface Props {
   onClose: () => void;
@@ -53,7 +64,7 @@ const MenuItemRow = memo(
             onClick={handleDecrement}
             disabled={quantity === 0}
             aria-label={`${t('decrease_quantity')} ${item.name}`}
-            className="w-10 h-10 flex items-center justify-center rounded-full text-primary hover:bg-primary/10 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-offset-1 transition-colors"
+            className="size-11 sm:pointer-fine:size-10 flex items-center justify-center rounded-full text-primary hover:bg-primary/10 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-offset-1 transition-colors"
           >
             <MaterialIcon name="remove" size={18} aria-hidden="true" />
           </button>
@@ -67,7 +78,7 @@ const MenuItemRow = memo(
             type="button"
             onClick={handleIncrement}
             aria-label={`${t('increase_quantity')} ${item.name}`}
-            className="w-10 h-10 flex items-center justify-center rounded-full text-primary hover:bg-primary/10 focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-offset-1 transition-colors"
+            className="size-11 sm:pointer-fine:size-10 flex items-center justify-center rounded-full text-primary hover:bg-primary/10 focus:outline-hidden focus:ring-2 focus:ring-primary focus:ring-offset-1 transition-colors"
           >
             <MaterialIcon name="add" size={18} aria-hidden="true" />
           </button>
@@ -84,29 +95,18 @@ export const OrderFormModal = memo(({ onClose, onCreated }: Props) => {
   const addToast = useToastStore((s) => s.addToast);
 
   const [stayId, setStayId] = useState('');
-  const [activeStays, setActiveStays] = useState<StayResponse[]>([]);
-  const [staysLoading, setStaysLoading] = useState(true);
-  const [menuItems, setMenuItems] = useState<MenuItemResponse[]>([]);
+  const {
+    data: activeStays, loading: staysLoading, error: staysError, retry: retryStays,
+  } = useRetryableLoad(loadActiveStays, NO_STAYS);
+  const {
+    data: menuItems, loading: loadingMenu, error: menuError, retry: retryMenu,
+  } = useRetryableLoad(loadMenuItems, NO_MENU_ITEMS);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
-  const [loadingMenu, setLoadingMenu] = useState(true);
   const [stayIdError, setStayIdError] = useState('');
 
-  useEffect(() => {
-    fbService
-      .getMenuItems()
-      .then(setMenuItems)
-      .catch(() => {})
-      .finally(() => setLoadingMenu(false));
-  }, []);
-
-  useEffect(() => {
-    stayService
-      .getAllStays(0, ACTIVE_STAYS_PAGE_SIZE)
-      .then((page) => setActiveStays(page.content.filter((s) => s.status === 'CHECKED_IN')))
-      .catch(() => setActiveStays([]))
-      .finally(() => setStaysLoading(false));
-  }, []);
+  const hasOrderStarted = stayId !== '' || Object.keys(quantities).length > 0;
+  const { requestClose, discardDialog } = useDiscardGuard(hasOrderStarted && !loading, t('unsaved_subject_order'), onClose);
 
   const { formatCurrency } = useFormatters();
 
@@ -177,11 +177,12 @@ export const OrderFormModal = memo(({ onClose, onCreated }: Props) => {
   );
 
   return (
+    <>
     <M3Dialog
       open
       title={t('order_form_title')}
       titleId="order-form-modal-title"
-      onClose={onClose}
+      onClose={requestClose}
     >
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
         <div>
@@ -190,6 +191,8 @@ export const OrderFormModal = memo(({ onClose, onCreated }: Props) => {
               <p className="block text-sm font-medium text-on-surface mb-1">{t('room_label')}</p>
               <p className="text-sm text-on-surface-variant" role="status">{t('loading_rooms')}</p>
             </>
+          ) : staysError !== null ? (
+            <LoadErrorAlert title={t('order_stays_load_title')} error={staysError} onRetry={retryStays} />
           ) : activeStays.length === 0 ? (
             <>
               <p className="block text-sm font-medium text-on-surface mb-1">{t('room_label')}</p>
@@ -215,6 +218,8 @@ export const OrderFormModal = memo(({ onClose, onCreated }: Props) => {
 
           {loadingMenu ? (
             <M3LoadingState label={t('loading')} plain className="h-auto py-6" />
+          ) : menuError !== null ? (
+            <LoadErrorAlert title={t('order_menu_load_title')} error={menuError} onRetry={retryMenu} />
           ) : menuItems.length === 0 ? (
             <M3EmptyState icon="restaurant_menu" title={t('no_menu_available')} className="py-6" />
           ) : (
@@ -243,15 +248,22 @@ export const OrderFormModal = memo(({ onClose, onCreated }: Props) => {
         )}
 
         <div className="flex justify-end gap-3 pt-2">
-          <M3Button type="button" variant="outlined" onClick={onClose} disabled={loading}>
+          <M3Button type="button" variant="outlined" onClick={requestClose} disabled={loading}>
             {t('cancel')}
           </M3Button>
-          <M3Button type="submit" loading={loading} icon="restaurant_menu">
+          <M3Button
+            type="submit"
+            loading={loading}
+            disabled={staysError !== null || menuError !== null}
+            icon="restaurant_menu"
+          >
             {t('create_order')}
           </M3Button>
         </div>
       </form>
     </M3Dialog>
+    {discardDialog}
+    </>
   );
 });
 

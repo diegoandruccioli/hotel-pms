@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { renderWithQuery as render } from '../../test-utils';
 import { StayGuestManagerDialog } from './StayGuestManagerDialog';
 import { stayService } from '../../services';
@@ -102,6 +102,30 @@ describe('StayGuestManagerDialog', () => {
   it('renders nothing when stayId is null', () => {
     const { container } = render(<StayGuestManagerDialog stayId={null} onClose={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows a retry state instead of an empty guest list when the stay cannot be loaded', async () => {
+    vi.mocked(stayService.getStayById).mockRejectedValue(new Error('boom'));
+
+    render(<StayGuestManagerDialog stayId={STAY_ID} onClose={vi.fn()} />);
+
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('heading', { level: 3, name: 'guests_load_title' })).toBeInTheDocument();
+    expect(within(alert).getByText('guests_load_hint')).toBeInTheDocument();
+    expect(screen.queryByText('btn_add_guest')).not.toBeInTheDocument();
+    expect(addToastMock).not.toHaveBeenCalled();
+  });
+
+  it('reloads the guests on "try again"', async () => {
+    vi.mocked(stayService.getStayById)
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce(stayWith([primaryGuest, secondaryGuest]));
+
+    render(<StayGuestManagerDialog stayId={STAY_ID} onClose={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'common:try_again' }));
+    await waitFor(() => expect(screen.getByText('Verdi Anna')).toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('lists guests with primary/sent/needs-resubmit badges', async () => {
@@ -251,6 +275,52 @@ describe('StayGuestManagerDialog', () => {
     await waitFor(() => expect(stayService.recordGuestDeparture).toHaveBeenCalledWith(
       STAY_ID, 'guest-secondary', expect.any(String),
     ));
+  });
+
+  describe('unsaved changes guard', () => {
+    const openAddForm = async (onClose = vi.fn()) => {
+      vi.mocked(stayService.getStayById).mockResolvedValue(stayWith([primaryGuest]));
+      render(<StayGuestManagerDialog stayId={STAY_ID} onClose={onClose} />);
+      await waitFor(() => expect(screen.getByText('Rossi Mario')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'btn_add_guest' }));
+      await screen.findByText('guest_number:{"number":1}');
+      return onClose;
+    };
+
+    it('closes at once from the guest list', async () => {
+      vi.mocked(stayService.getStayById).mockResolvedValue(stayWith([primaryGuest]));
+      const onClose = vi.fn();
+      render(<StayGuestManagerDialog stayId={STAY_ID} onClose={onClose} />);
+      await waitFor(() => expect(screen.getByText('Rossi Mario')).toBeInTheDocument());
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it('closes at once from an untouched add form', async () => {
+      const onClose = await openAddForm();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it('asks before closing once a guest detail was typed, naming the stay guest', async () => {
+      const onClose = await openAddForm();
+      fireEvent.change(screen.getByLabelText(/label_first_name/), { target: { value: 'Luca' } });
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByText('common:unsaved_subject_stay_guest')).toBeInTheDocument();
+    });
+
+    it('asks before cancelling the form with typed data, and goes back to the list on "leave"', async () => {
+      const onClose = await openAddForm();
+      fireEvent.change(screen.getByLabelText(/label_first_name/), { target: { value: 'Luca' } });
+      fireEvent.click(screen.getByRole('button', { name: 'btn_cancel' }));
+
+      expect(screen.getByText('unsaved_title')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'unsaved_leave' }));
+      expect(screen.getByRole('button', { name: 'btn_add_guest' })).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
   });
 
   it('adds a new guest via the reused GuestFieldSection form', async () => {

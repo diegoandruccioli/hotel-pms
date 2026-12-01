@@ -69,7 +69,7 @@ test.describe('Dashboard', () => {
     await mockOwnerSummary(page, { pendingRevenue: 150 });
     await page.goto('/');
     await expect(page.getByTestId('stats-grid')).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/pending revenue|ricavi in sospeso/i)).toBeVisible();
+    await expect(page.getByText(/to collect|da incassare/i)).toBeVisible();
   });
 
   test('each stat card is one link to its page', async ({ page }) => {
@@ -79,7 +79,7 @@ test.describe('Dashboard', () => {
     // 4 universal stats + owner pending-revenue stat, each the whole card as one link.
     await expect(grid.getByRole('link')).toHaveCount(5);
     await expect(grid.getByRole('link', { name: /guests in house|ospiti in struttura/i })).toHaveAttribute('href', '/stays');
-    await expect(grid.getByRole('link', { name: /pending revenue|fatturato in attesa/i })).toHaveAttribute('href', '/billing');
+    await expect(grid.getByRole('link', { name: /to collect|da incassare/i })).toHaveAttribute('href', '/billing?status=ISSUED');
     // Left: the work-list panel's single "View all" (it follows the tab) + the room-overview one.
     await expect(page.getByRole('link', { name: /view all|vedi tutto/i })).toHaveCount(2);
   });
@@ -100,7 +100,7 @@ test.describe('Dashboard', () => {
   test('arrivals/departures panel switches tab and its "View all" target', async ({ page }) => {
     await page.goto('/');
     const panelLink = page.getByRole('link', { name: /view all|vedi tutto/i }).first();
-    await expect(panelLink).toHaveAttribute('href', '/reservations', { timeout: 10000 });
+    await expect(panelLink).toHaveAttribute('href', '/reservations?preset=arrivalsToday&sort=checkInDate&dir=asc', { timeout: 10000 });
     await page.getByRole('radio', { name: /departures|partenze/i }).click();
     await expect(panelLink).toHaveAttribute('href', '/stays');
     await expect(page.getByText(/no departures due today|nessuna partenza prevista oggi/i)).toBeVisible();

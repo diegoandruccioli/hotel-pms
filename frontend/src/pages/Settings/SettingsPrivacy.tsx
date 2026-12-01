@@ -3,12 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { guestService } from '../../services';
 import type { GuestPrivacySettingsResponse } from '../../types';
 import { M3LoadingState } from '../../components/m3';
+import { M3ErrorState } from '../../components/m3';
 import { M3Button } from '../../components/m3';
 import { M3Card } from '../../components/m3';
 import { M3TextField } from '../../components/m3';
 import { SettingsSectionTitle } from '../../components/SettingsSectionTitle';
 import { useToastStore } from '../../store';
 import { getErrorMessage } from '../../utils';
+import { useUnsavedChangesGuard } from '../../hooks/useUnsavedChangesGuard';
 
 // -----------------------------------------------------------------------
 // SettingsPrivacy page — GDPR retention settings (T-GST-05). The backend
@@ -27,19 +29,25 @@ export const SettingsPrivacy = () => {
   const [saving, setSaving] = useState(false);
   const [retentionYears, setRetentionYears] = useState('');
   const [fieldError, setFieldError] = useState('');
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Against the value last loaded or saved.
+  const dirty = settings !== null && !saving && retentionYears !== String(settings.guestRetentionYears);
+  useUnsavedChangesGuard(dirty, t('common:unsaved_subject_privacy'));
 
   const loadSettings = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const data = await guestService.getPrivacySettings();
       setSettings(data);
       setRetentionYears(String(data.guestRetentionYears));
     } catch (err: unknown) {
-      addToast(getErrorMessage(err, t('privacy_err_loading')), 'error');
+      setLoadError(getErrorMessage(err, t('privacy_err_loading')));
     } finally {
       setLoading(false);
     }
-  }, [addToast, t]);
+  }, [t]);
 
   useEffect(() => {
     loadSettings();
@@ -88,6 +96,14 @@ export const SettingsPrivacy = () => {
 
         {loading ? (
           <M3LoadingState label={t('common:loading')} plain className="h-24" />
+        ) : loadError !== null ? (
+          <M3ErrorState
+            title={t('privacy_load_title')}
+            headingLevel={3}
+            message={loadError}
+            retryLabel={t('common:try_again')}
+            onRetry={loadSettings}
+          />
         ) : settings && (
           <>
             <form onSubmit={handleSubmit} noValidate className="grid grid-cols-2 gap-4 items-end">

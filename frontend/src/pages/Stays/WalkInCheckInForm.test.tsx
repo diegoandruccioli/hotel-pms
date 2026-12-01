@@ -1,4 +1,6 @@
+import { createElement, Fragment, type ReactNode } from 'react';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { renderGuarded } from '../../test-utils/renderGuarded';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -21,6 +23,10 @@ const STATI_WITH_ITALIA_PAST_DEFAULT_SLICE = [
 ];
 const FIANO_COMUNE = { codice: '412058036', descrizione: 'FIANO ROMANO', provincia: 'RM' };
 const PASOR_TIPDOC = { codice: 'PASOR', descrizione: 'PASSAPORTO ORDINARIO' };
+
+vi.mock('focus-trap-react', () => ({
+  default: ({ children }: { children: ReactNode }) => createElement(Fragment, null, children),
+}));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -84,6 +90,46 @@ describe('WalkInCheckInForm', () => {
     await waitFor(() => expect(screen.getByLabelText(/walkin_label_room/i)).toBeInTheDocument());
     expect(screen.getByLabelText(/walkin_label_guest/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/walkin_label_checkout_date/i)).toBeInTheDocument();
+  });
+
+  it('tells the rooms could not be loaded, instead of saying there are none, and retries', async () => {
+    vi.mocked(stayService.getAvailableRooms).mockRejectedValueOnce(new Error('boom'));
+    renderComponent();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('common:rooms_load_title');
+    expect(screen.queryByText('walkin_no_rooms')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'walkin_btn_checkin' })).toBeDisabled();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'try_again' }));
+
+    expect(await screen.findByLabelText(/walkin_label_room/i)).toBeInTheDocument();
+    expect(screen.queryByText('common:rooms_load_title')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'walkin_btn_checkin' })).toBeEnabled();
+  });
+
+  it('still says there are no rooms when the list loaded and is really empty', async () => {
+    vi.mocked(stayService.getAvailableRooms).mockResolvedValue([]);
+    renderComponent();
+    expect(await screen.findByText('walkin_no_rooms')).toBeInTheDocument();
+    expect(screen.queryByText('common:rooms_load_title')).not.toBeInTheDocument();
+  });
+
+  it('tells the country and document lists could not be loaded, blocks the check-in and retries', async () => {
+    vi.mocked(stayService.getLookupTipdoc).mockRejectedValueOnce(new Error('boom'));
+    const { container } = renderComponent();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('lookups_load_title');
+    expect(screen.getByRole('button', { name: 'walkin_btn_checkin' })).toBeDisabled();
+
+    vi.mocked(stayService.getLookupTipdoc).mockResolvedValue([PASOR_TIPDOC]);
+    fireEvent.click(within(alert).getByRole('button', { name: 'try_again' }));
+
+    await waitFor(() => expect(screen.queryByText('lookups_load_title')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'walkin_btn_checkin' })).toBeEnabled();
+    const docType = container.querySelector('select[name="documentType"]') as HTMLSelectElement;
+    expect(within(docType).getByText(/PASOR/)).toBeInTheDocument();
   });
 
   it('renders the title as h1 and no <main> of its own (the layout owns the landmark)', async () => {
@@ -514,6 +560,36 @@ describe('WalkInCheckInForm', () => {
     it('lists the tourist tax as configured once the check resolves', async () => {
       renderComponent();
       await waitFor(() => expect(within(itemOf('checklist_city_tax')).getByText('checklist_city_tax_configured')).toBeInTheDocument());
+    });
+  });
+
+  describe('unsaved changes guard', () => {
+    const renderGuardedForm = async () => {
+      const view = renderGuarded(<WalkInCheckInForm />);
+      await waitFor(() => expect(screen.getByLabelText(/walkin_label_room/i)).toBeInTheDocument());
+      return view;
+    };
+
+    it('lets the user leave a form they did not touch', async () => {
+      const { router } = await renderGuardedForm();
+      fireEvent.click(screen.getByText('leave page'));
+      expect(router.state.location.pathname).toBe('/elsewhere');
+    });
+
+    it('asks before leaving after choosing a room, naming the walk-in check-in', async () => {
+      const { router } = await renderGuardedForm();
+      await userEvent.setup().selectOptions(screen.getByLabelText(/walkin_label_room/i), 'r1');
+      fireEvent.click(screen.getByText('leave page'));
+
+      expect(router.state.location.pathname).toBe('/page');
+      expect(screen.getByText('common:unsaved_subject_walk_in')).toBeInTheDocument();
+    });
+
+    it('asks before leaving after typing a check-out date', async () => {
+      const { router } = await renderGuardedForm();
+      fireEvent.change(screen.getByLabelText(/walkin_label_checkout_date/i), { target: { value: '2026-12-31' } });
+      fireEvent.click(screen.getByText('leave page'));
+      expect(router.state.location.pathname).toBe('/page');
     });
   });
 

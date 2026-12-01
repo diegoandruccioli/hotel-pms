@@ -11,7 +11,9 @@ import { M3ErrorState } from '../components/m3';
 import { stayService } from '../services';
 import { formatSigned, getErrorMessage, todayIsoDate } from '../utils';
 import type { StatusTone } from '../utils';
-import { useDaySheet, useDaySheetTrend, useOwnerFinancialSummary } from '../hooks/queries';
+import {
+  ALL_TIME_SUMMARY_END, ALL_TIME_SUMMARY_START, useDaySheet, useDaySheetTrend, useOwnerFinancialSummary,
+} from '../hooks/queries';
 import type { AlloggiatiFailureSummaryResponse, CityTaxUnassessedSummaryResponse } from '../types';
 import { ArrivalsDeparturesPanel } from './Dashboard/ArrivalsDeparturesPanel';
 import { OwnerSummarySection } from './Dashboard/OwnerSummarySection';
@@ -19,12 +21,6 @@ import { RoomStatusCard } from './Dashboard/RoomStatusCard';
 import { TodayTasksCard } from './Dashboard/TodayTasksCard';
 import { kpiTrend } from './Dashboard/kpiTrend';
 import type { TrendField } from './Dashboard/kpiTrend';
-
-/** Owner financial summary covers the hotel's full operating history — same
- * range the pre-day-sheet Dashboard used for pending revenue — but now backed
- * by an aggregate-only query instead of downloading every invoice. */
-const SUMMARY_START_DATE = '2000-01-01';
-const SUMMARY_END_DATE = '2099-12-31';
 
 const TREND_DAYS = 7;
 
@@ -51,7 +47,7 @@ export const Dashboard = () => {
 
   const { data: daySheet, isLoading, error: queryError, refetch } = useDaySheet();
   const { data: trendData } = useDaySheetTrend(TREND_DAYS);
-  const { data: ownerSummary } = useOwnerFinancialSummary(SUMMARY_START_DATE, SUMMARY_END_DATE, isOwnerOrAdmin);
+  const { data: ownerSummary } = useOwnerFinancialSummary(ALL_TIME_SUMMARY_START, ALL_TIME_SUMMARY_END, isOwnerOrAdmin);
   const error = queryError ? getErrorMessage(queryError, t('failed_load_dashboard')) : null;
   const handleRetry = useCallback(() => { refetch(); }, [refetch]);
   const handleNewReservation = useCallback(() => navigate('/reservations/new'), [navigate]);
@@ -84,8 +80,7 @@ export const Dashboard = () => {
       value: daySheet ? daySheet.todayArrivals.toString() : '0',
       icon: 'login',
       tone: 'success',
-      to: '/reservations',
-      state: { preset: 'arrivalsToday', sortField: 'checkInDate', sortDir: 'asc' },
+      to: '/reservations?preset=arrivalsToday&sort=checkInDate&dir=asc',
       trend: { field: 'arrivals', today: daySheet?.todayArrivals ?? 0 },
     },
     {
@@ -102,8 +97,7 @@ export const Dashboard = () => {
       value: daySheet ? daySheet.availableRooms.toString() : '0',
       icon: 'meeting_room',
       tone: 'neutral',
-      to: '/rooms',
-      state: { availableToday: true },
+      to: '/rooms?available=1',
       trend: { field: 'availableRooms', today: daySheet?.availableRooms ?? 0 },
     },
   ], [daySheet]);
@@ -115,8 +109,7 @@ export const Dashboard = () => {
       value: formatCurrency(ownerSummary.pendingRevenue),
       icon: 'receipt_long',
       tone: 'error',
-      to: '/billing',
-      state: { statusFilter: 'ISSUED' },
+      to: '/billing?status=ISSUED',
     };
   }, [isOwnerOrAdmin, ownerSummary, formatCurrency]);
 
@@ -180,7 +173,7 @@ export const Dashboard = () => {
           action={
             <Link
               to="/stays"
-              className="inline-flex items-center min-h-10 text-sm font-medium font-body underline hover:no-underline whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-on-error-container rounded-sm"
+              className="inline-flex items-center min-h-11 sm:pointer-fine:min-h-10 text-sm font-medium font-body underline hover:no-underline whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-on-error-container rounded-sm"
             >
               {t('view_all')}
             </Link>
@@ -200,7 +193,7 @@ export const Dashboard = () => {
             isOwnerOrAdmin ? (
               <Link
                 to="/settings/city-tax"
-                className="inline-flex items-center min-h-10 text-sm font-medium font-body underline hover:no-underline whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-on-error-container rounded-sm"
+                className="inline-flex items-center min-h-11 sm:pointer-fine:min-h-10 text-sm font-medium font-body underline hover:no-underline whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-on-error-container rounded-sm"
               >
                 {t('city_tax_unassessed_banner_action')}
               </Link>

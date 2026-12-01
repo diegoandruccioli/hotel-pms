@@ -47,11 +47,13 @@ const ROOM = {
 const emptyPage = { content: [], totalElements: 0, totalPages: 1, number: 0, size: 20 };
 const roomPage = { content: [ROOM], totalElements: 1, totalPages: 1, number: 0, size: 20 };
 
-const renderPage = (state?: Record<string, unknown>) => {
-  const initialEntries = [{ pathname: '/rooms', state }];
+const goToTypes = vi.fn();
+
+const renderPage = (search = '') => {
+  const initialEntries = [`/rooms${search}`];
   return renderWithQuery(
     <MemoryRouter initialEntries={initialEntries}>
-      <RoomList />
+      <RoomList onGoToTypes={goToTypes} />
     </MemoryRouter>,
   );
 };
@@ -63,7 +65,7 @@ describe('RoomList', () => {
     vi.mocked(inventoryService.getAllRooms).mockResolvedValue(emptyPage as never);
     vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
     renderPage();
-    await waitFor(() => expect(screen.getByText('no_rooms_found')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('rooms_empty_title')).toBeInTheDocument());
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
   });
 
@@ -93,12 +95,13 @@ describe('RoomList', () => {
     it('filters rows by room type with one chip at a time and "all" restores the list', async () => {
       await renderWithRooms();
       fireEvent.click(screen.getByRole('button', { name: 'Suite' }));
-      expect(screen.getByRole('button', { name: 'Suite' })).toHaveAttribute('aria-pressed', 'true');
+      // The type lives in the URL, so the list follows the router's update.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Suite' })).toHaveAttribute('aria-pressed', 'true'));
       expect(screen.getByText('201')).toBeInTheDocument();
       expect(screen.queryByText('101')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'filter_all' }));
-      expect(screen.getByText('101')).toBeInTheDocument();
+      expect(await screen.findByText('101')).toBeInTheDocument();
       expect(screen.getByText('201')).toBeInTheDocument();
     });
 
@@ -106,12 +109,12 @@ describe('RoomList', () => {
       await renderWithRooms();
       fireEvent.click(screen.getByRole('button', { name: 'Suite' }));
       fireEvent.change(screen.getByRole('searchbox', { name: 'rooms_search_label' }), { target: { value: '10' } });
-      expect(screen.getByText('no_rooms_match_filters')).toBeInTheDocument();
+      expect(await screen.findByText('no_rooms_match_filters')).toBeInTheDocument();
     });
 
     it('keeps the add-room action in the toolbar', async () => {
       await renderWithRooms();
-      expect(screen.getByRole('button', { name: 'add_room' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'rooms_new_room' })).toBeInTheDocument();
     });
   });
 
@@ -131,15 +134,28 @@ describe('RoomList', () => {
     vi.mocked(inventoryService.getAllRooms).mockResolvedValue({ ...roomPage, content: [{ ...ROOM, status }] } as never);
     vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
     renderPage();
-    const chip = await screen.findByText(`room_status_${status.toLowerCase()}`);
-    expect(chip.closest('span')?.className).toContain(expectedClass);
+    const chips = await screen.findAllByText(`room_status_${status.toLowerCase()}`);
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) expect(chip.closest('span')?.className).toContain(expectedClass);
+  });
+
+  it('stacks type and state under the room number on a phone and hides the actions header text', async () => {
+    vi.mocked(inventoryService.getAllRooms).mockResolvedValue(roomPage as never);
+    vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
+    renderPage();
+    const summary = (await screen.findAllByText('Single'))
+      .map((el) => el.closest('div[class~="md:hidden"]'))
+      .find((el) => el !== null);
+    expect(summary).toBeTruthy();
+    expect(summary).toHaveTextContent('room_status_clean');
+    expect(screen.getByText('actions')).toHaveClass('sr-only');
   });
 
   it('renders empty state when no rooms', async () => {
     vi.mocked(inventoryService.getAllRooms).mockResolvedValue(emptyPage as never);
     vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
     renderPage();
-    await waitFor(() => expect(screen.getByText('no_rooms_found')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('rooms_empty_title')).toBeInTheDocument());
   });
 
   it('renders error state on load failure', async () => {
@@ -154,18 +170,68 @@ describe('RoomList', () => {
     vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([]);
     renderPage();
     await waitFor(() => {
-      const btn = screen.getByText('add_room').closest('button');
+      const btn = screen.getByText('rooms_new_room').closest('button');
       expect(btn).toBeDisabled();
     });
   });
 
-  it('shows warning banner when no room types exist', async () => {
+  it('with no room types, explains it and sends the user to the room types tab', async () => {
     vi.mocked(inventoryService.getAllRooms).mockResolvedValue(emptyPage as never);
     vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([]);
     renderPage();
-    await waitFor(() =>
-      expect(screen.getByText('error_loading_room_types (rooms_add_room_type_first)')).toBeInTheDocument()
+    expect(await screen.findByText('rooms_no_types_title')).toBeInTheDocument();
+    expect(screen.queryByText(/error_loading_room_types/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'rooms_create_first_type' }));
+    expect(goToTypes).toHaveBeenCalledTimes(1);
+  });
+
+  it('with types but no rooms, shows the first-room hint without a reset button', async () => {
+    vi.mocked(inventoryService.getAllRooms).mockResolvedValue(emptyPage as never);
+    vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
+    renderPage();
+    expect(await screen.findByText('rooms_empty_title')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'rooms_show_all' })).not.toBeInTheDocument();
+  });
+
+  it('lists rooms in numeric order, also for the availability search', async () => {
+    vi.mocked(inventoryService.getAllRooms).mockResolvedValue(roomPage as never);
+    vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
+    vi.mocked(inventoryService.getAvailableRooms).mockResolvedValue(
+      ['103', '9', '101'].map((roomNumber, i) => ({ ...ROOM, id: `r${i}`, roomNumber })),
     );
+    renderPage('?available=1');
+    await screen.findByText('103');
+    const numbers = screen.getAllByRole('row').slice(1).map((row) => row.querySelector('span.font-bold')?.textContent);
+    expect(numbers).toEqual(['9', '101', '103']);
+  });
+
+  it('starts on the type named in the URL and ignores one that does not exist', async () => {
+    vi.mocked(inventoryService.getAllRooms).mockResolvedValue({
+      ...roomPage, content: [ROOM, { ...ROOM, id: 'r9', roomNumber: '909', roomType: { ...ROOM_TYPE, id: 'rt9', name: 'Suite' } }],
+    } as never);
+    vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE, { ...ROOM_TYPE, id: 'rt9', name: 'Suite' }]);
+    renderPage('?type=rt9');
+    await screen.findByText('909');
+    expect(screen.queryByText('101')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Suite' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('treats an unknown type id in the URL as all types', async () => {
+    vi.mocked(inventoryService.getAllRooms).mockResolvedValue(roomPage as never);
+    vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
+    renderPage('?type=gone');
+    expect(await screen.findByText('101')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'filter_all' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('"show all rooms" clears the search, the type and the availability filter', async () => {
+    vi.mocked(inventoryService.getAllRooms).mockResolvedValue(roomPage as never);
+    vi.mocked(inventoryService.getAvailableRooms).mockResolvedValue([]);
+    vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
+    renderPage('?available=1');
+    expect(await screen.findByText('no_rooms_available_today')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'rooms_show_all' }));
+    expect(await screen.findByText('101')).toBeInTheDocument();
   });
 
   it('add room button is enabled when room types exist', async () => {
@@ -173,7 +239,7 @@ describe('RoomList', () => {
     vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
     renderPage();
     await waitFor(() => {
-      const btn = screen.getByText('add_room').closest('button');
+      const btn = screen.getByText('rooms_new_room').closest('button');
       expect(btn).not.toBeDisabled();
     });
   });
@@ -182,8 +248,8 @@ describe('RoomList', () => {
     vi.mocked(inventoryService.getAllRooms).mockResolvedValue(emptyPage as never);
     vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
     renderPage();
-    await waitFor(() => expect(screen.getByText('add_room').closest('button')).not.toBeDisabled());
-    fireEvent.click(screen.getByText('add_room'));
+    await waitFor(() => expect(screen.getByText('rooms_new_room').closest('button')).not.toBeDisabled());
+    fireEvent.click(screen.getByText('rooms_new_room'));
   });
 
   it('passes axe accessibility check with data', async () => {
@@ -217,7 +283,7 @@ describe('RoomList', () => {
   it('starts with the "available today" filter on when navigated from the dashboard', async () => {
     vi.mocked(inventoryService.getAllRoomTypes).mockResolvedValue([ROOM_TYPE]);
     vi.mocked(inventoryService.getAvailableRooms).mockResolvedValue([]);
-    renderPage({ availableToday: true });
+    renderPage('?available=1');
 
     await waitFor(() => expect(inventoryService.getAvailableRooms).toHaveBeenCalledTimes(1));
     expect(inventoryService.getAllRooms).not.toHaveBeenCalled();

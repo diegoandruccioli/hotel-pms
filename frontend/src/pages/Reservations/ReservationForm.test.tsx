@@ -9,6 +9,7 @@ import { inventoryService } from '../../services';
 import { reservationService } from '../../services';
 import { guestService } from '../../services';
 import { stayService } from '../../services';
+import { renderGuarded } from '../../test-utils/renderGuarded';
 
 import type { RoomResponse } from '../../types';
 import type { GuestResponseDTO } from '../../types';
@@ -282,7 +283,7 @@ describe('ReservationForm', () => {
       await waitForTitle('reservation_details');
 
       expect(screen.getByRole('region', { name: 'summary_title' })).toBeInTheDocument();
-      expect(screen.getByText(/Mario Rossi/)).toBeInTheDocument();
+      expect(screen.getByText(/Rossi Mario/)).toBeInTheDocument();
       expect(screen.getByText('room_number')).toBeInTheDocument();
       expect(screen.queryByRole('list', { name: 'stepper_aria_label' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /confirm_reservation|update_reservation|btn_next/ })).not.toBeInTheDocument();
@@ -370,7 +371,7 @@ describe('ReservationForm', () => {
 
         answer(mockGuest({ id: 'g1', firstName: 'Anna', lastName: 'Bianchi-Verdi' }));
 
-        expect(await screen.findByText(/Anna Bianchi-Verdi/)).toBeInTheDocument();
+        expect(await screen.findByText(/Bianchi-Verdi Anna/)).toBeInTheDocument();
       });
 
       it('shows the already-checked-in banner when a slow stay lookup finally answers', async () => {
@@ -483,7 +484,7 @@ describe('ReservationForm', () => {
       renderEdit();
       await waitForTitle('edit_reservation');
 
-      expect(within(screen.getByRole('region', { name: 'summary_title' })).getByText(/Luigi Verdi/)).toBeInTheDocument();
+      expect(within(screen.getByRole('region', { name: 'summary_title' })).getByText(/Verdi Luigi/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /update_reservation/i })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'reservation_step_summary' }));
@@ -577,7 +578,7 @@ describe('ReservationForm', () => {
     it('starts with the guest handed over by the guest sheet', async () => {
       renderNewWithState({ guest: mockGuest({ id: 'g9', firstName: 'Anna', lastName: 'Bianchi' }) });
       await waitForTitle('new_reservation');
-      expect(within(screen.getByRole('region', { name: 'summary_title' })).getByText('Anna Bianchi')).toBeInTheDocument();
+      expect(within(screen.getByRole('region', { name: 'summary_title' })).getByText('Bianchi Anna')).toBeInTheDocument();
     });
 
     it('ignores a malformed guest in the router state', async () => {
@@ -948,5 +949,35 @@ describe('ReservationForm', () => {
     await waitForTitle('new_reservation');
     fireEvent.click(screen.getByLabelText('back'));
     expect(mockNavigate).toHaveBeenCalledWith('/reservations');
+  });
+
+  describe('unsaved changes guard', () => {
+    const renderGuardedNew = async () => {
+      const view = renderGuarded(<ReservationForm />);
+      await waitForTitle('new_reservation');
+      return view;
+    };
+
+    it('lets the user leave a new reservation they did not touch', async () => {
+      const { router } = await renderGuardedNew();
+      fireEvent.click(screen.getByText('leave page'));
+      expect(router.state.location.pathname).toBe('/elsewhere');
+    });
+
+    it('asks before leaving after the dates were entered, naming the reservation', async () => {
+      const { router } = await renderGuardedNew();
+      fillDates('2026-11-10', '2026-11-12');
+      fireEvent.click(screen.getByText('leave page'));
+
+      expect(router.state.location.pathname).toBe('/page');
+      expect(screen.getByText('unsaved_subject_reservation')).toBeInTheDocument();
+    });
+
+    it('does not ask when only moving between the steps', async () => {
+      const { router } = await renderGuardedNew();
+      clickNext();
+      fireEvent.click(screen.getByText('leave page'));
+      expect(router.state.location.pathname).toBe('/elsewhere');
+    });
   });
 });

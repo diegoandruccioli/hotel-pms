@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { stayService } from '../services';
 import type { HotelSettingsResponse, HotelSettingsRequest } from '../types';
 import { M3LoadingState } from '../components/m3';
+import { M3ErrorState } from '../components/m3';
 import { M3Button } from '../components/m3';
 import { M3Card } from '../components/m3';
 import { M3StatusChip } from '../components/m3';
@@ -14,6 +15,7 @@ import { StructuredAddressFields } from '../components/StructuredAddressFields';
 import { SettingsPageHeader } from '../components/SettingsPageHeader';
 import { useToastStore } from '../store';
 import { getErrorMessage } from '../utils';
+import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
 import { HotelDocumentPreview } from './HotelProfile/HotelDocumentPreview';
 
 const VAT_NUMBER_REGEX = /^\d{11}$/;
@@ -48,7 +50,13 @@ export function HotelProfile() {
   const [credentialsConfigured, setCredentialsConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // The form as last loaded or saved, to tell whether there is anything to lose.
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
+
+  const dirty = savedSnapshot !== null && !saving && JSON.stringify(form) !== savedSnapshot;
+  useUnsavedChangesGuard(dirty, t('common:unsaved_subject_hotel_profile'));
 
   const profileSchema = useMemo(() => z.object({
     vatNumber: z.union([z.string().regex(VAT_NUMBER_REGEX, t('common:err_invalid_vat')), z.literal('')]),
@@ -56,11 +64,13 @@ export function HotelProfile() {
     logoUrl: z.union([z.string().url(t('common:err_invalid_url')), z.literal('')]),
   }), [t]);
 
-  useEffect(() => {
+  const loadProfile = useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
     stayService
       .getHotelSettings()
       .then((s: HotelSettingsResponse) => {
-        setForm({
+        const loaded: HotelSettingsRequest = {
           alloggiatiAutoSend: s.alloggiatiAutoSend,
           hotelName: s.hotelName ?? '',
           address: s.address ?? '',
@@ -77,12 +87,18 @@ export function HotelProfile() {
           provincia: s.provincia ?? '',
           timezone: s.timezone,
           housekeepingDayCutoffHour: s.housekeepingDayCutoffHour,
-        });
+        };
+        setForm(loaded);
+        setSavedSnapshot(JSON.stringify(loaded));
         setCredentialsConfigured(s.alloggiatiCredentialsConfigured);
       })
-      .catch(() => addToast(t('err_profile_save'), 'error'))
+      .catch((err: unknown) => setLoadError(getErrorMessage(err, t('hotel_profile_load_failed'))))
       .finally(() => setLoading(false));
-  }, [addToast, t]);
+  }, [t]);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
 
   const handleChange = useCallback(
     (field: keyof HotelSettingsRequest) =>
@@ -136,7 +152,10 @@ export function HotelProfile() {
     setSaving(true);
     try {
       const updated = await stayService.updateHotelSettings({ ...form, ...result.data });
-      setForm((prev) => ({ ...prev, alloggiatiPassword: '', alloggiatiWsKey: '' }));
+      // Credentials are write-only: they are blank again after a save, like after a load.
+      const saved: HotelSettingsRequest = { ...form, ...result.data, alloggiatiPassword: '', alloggiatiWsKey: '' };
+      setForm(saved);
+      setSavedSnapshot(JSON.stringify(saved));
       setCredentialsConfigured(updated.alloggiatiCredentialsConfigured);
       addToast(t('toast_profile_saved'), 'success');
     } catch (err: unknown) {
@@ -149,6 +168,26 @@ export function HotelProfile() {
   if (loading) {
     return (
       <M3LoadingState label={t('common:loading')} plain className="h-auto py-24" />
+    );
+  }
+
+  // No form without the stored profile: saving the blank defaults would overwrite it.
+  if (loadError !== null) {
+    return (
+      <div className="space-y-6 max-w-6xl mx-auto pb-10">
+        <SettingsPageHeader
+          icon="apartment"
+          title={t('hotel_profile_title')}
+          subtitle={t('hotel_profile_subtitle')}
+          onBack={handleBack}
+        />
+        <M3ErrorState
+          title={t('hotel_profile_load_title')}
+          message={loadError}
+          retryLabel={t('common:try_again')}
+          onRetry={loadProfile}
+        />
+      </div>
     );
   }
 
@@ -316,7 +355,7 @@ export function HotelProfile() {
           <p className="text-xs text-on-surface-variant">{t('hotel_city_tax_hint')}</p>
           <Link
             to="/settings/city-tax"
-            className="inline-flex min-h-10 items-center text-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
+            className="inline-flex min-h-11 sm:pointer-fine:min-h-10 items-center text-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary"
           >
             {t('hotel_city_tax_link')}
           </Link>

@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { LoadErrorAlert } from '../../components/LoadErrorAlert';
 import { M3Card, M3SegmentedRow } from '../../components/m3';
 import type { M3SegmentOption } from '../../components/m3';
 import { M3EmptyState } from '../../components/m3';
@@ -21,8 +22,8 @@ const TAB_OPTIONS: M3SegmentOption<PanelTab>[] = [
   { value: 'departures', labelKey: 'dashboard_tab_departures', icon: 'logout' },
 ];
 
-const VIEW_ALL_TARGET: Record<PanelTab, { to: string; state: Record<string, unknown> }> = {
-  arrivals: { to: '/reservations', state: { preset: 'arrivalsToday', sortField: 'checkInDate', sortDir: 'asc' } },
+const VIEW_ALL_TARGET: Record<PanelTab, { to: string; state?: Record<string, unknown> }> = {
+  arrivals: { to: '/reservations?preset=arrivalsToday&sort=checkInDate&dir=asc' },
   departures: { to: '/stays', state: { statusFilter: 'CHECKED_IN', sortField: 'expectedCheckOutDate', sortDir: 'asc', departingToday: true } },
 };
 
@@ -103,7 +104,10 @@ export const ArrivalsDeparturesPanel = () => {
   const today = useMemo(() => todayIsoDate(), []);
   const [tab, setTab] = useState<PanelTab>('arrivals');
 
-  const { data: arrivalsPage, isLoading: arrivalsLoading } = useReservationsSearch({
+  const {
+    data: arrivalsPage, isLoading: arrivalsLoading, isError: arrivalsIsError,
+    error: arrivalsError, refetch: refetchArrivals,
+  } = useReservationsSearch({
     query: '',
     upcomingOnly: false,
     dateFrom: today,
@@ -113,7 +117,10 @@ export const ArrivalsDeparturesPanel = () => {
     sort: 'checkInDate,asc',
   });
 
-  const { data: dueOutPage, isLoading: dueOutLoading } = useStaysSearch({
+  const {
+    data: dueOutPage, isLoading: dueOutLoading, isError: dueOutIsError,
+    error: dueOutError, refetch: refetchDueOut,
+  } = useStaysSearch({
     status: 'CHECKED_IN',
     page: 0,
     size: 50,
@@ -131,6 +138,14 @@ export const ArrivalsDeparturesPanel = () => {
   const isArrivals = tab === 'arrivals';
   const isLoading = isArrivals ? arrivalsLoading : dueOutLoading;
   const isEmpty = isArrivals ? arrivals.length === 0 : dueOutStays.length === 0;
+  // A failed refresh keeps the rows already on screen; only a list never read is reported as unreadable.
+  const loadFailed = isArrivals
+    ? arrivalsIsError && arrivalsPage === undefined
+    : dueOutIsError && dueOutPage === undefined;
+  const loadError = isArrivals ? arrivalsError : dueOutError;
+  const handleRetry = useCallback(() => {
+    void (isArrivals ? refetchArrivals() : refetchDueOut());
+  }, [isArrivals, refetchArrivals, refetchDueOut]);
 
   return (
     <M3Card variant="solid" className="p-5">
@@ -149,7 +164,7 @@ export const ArrivalsDeparturesPanel = () => {
             to={VIEW_ALL_TARGET[tab].to}
             state={VIEW_ALL_TARGET[tab].state}
             aria-label={t(isArrivals ? 'dashboard_view_all_arrivals' : 'dashboard_view_all_departures')}
-            className="inline-flex items-center min-h-10 text-sm font-medium font-body text-primary hover:text-primary/80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary rounded-sm whitespace-nowrap"
+            className="inline-flex items-center min-h-11 sm:pointer-fine:min-h-10 text-sm font-medium font-body text-primary hover:text-primary/80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary rounded-sm whitespace-nowrap"
           >
             {t('view_all')}
           </Link>
@@ -157,6 +172,12 @@ export const ArrivalsDeparturesPanel = () => {
       </div>
       {isLoading ? (
         <div className="py-8 text-center text-sm font-body text-on-surface-variant">…</div>
+      ) : loadFailed ? (
+        <LoadErrorAlert
+          title={t(isArrivals ? 'dashboard_arrivals_load_title' : 'dashboard_departures_load_title')}
+          error={loadError}
+          onRetry={handleRetry}
+        />
       ) : isEmpty ? (
         <M3EmptyState
           icon={isArrivals ? 'event_available' : 'event_busy'}

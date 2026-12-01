@@ -4,17 +4,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { RoomTypeResponse } from '../../types';
-import { M3Button } from '../../components/m3';
+import { M3Button, M3EmptyState } from '../../components/m3';
 import { M3Table, M3TableRow, M3TableCell } from '../../components/m3';
 import { M3RowActionsMenu, type RowAction } from '../../components/m3';
 import { M3LoadingState } from '../../components/m3';
 import { M3ErrorState } from '../../components/m3';
-import { M3TableEmptyRow } from '../../components/m3';
 import { useRoomTypes } from '../../hooks/queries';
 import { queryKeys } from '../../lib';
 import { getErrorMessage } from '../../utils';
 import { RoomTypeFormModal } from './RoomTypeFormModal';
 import { RateSeasonManagerModal } from './RateSeasonManagerModal';
+import { HIDE_DETAIL_COLUMNS_ON_PHONE } from './phoneColumns';
 
 const RoomTypeRow = memo(({ rt, onEdit, onManageSeasons, t }: {
   rt: RoomTypeResponse;
@@ -38,7 +38,13 @@ const RoomTypeRow = memo(({ rt, onEdit, onManageSeasons, t }: {
 
   return (
     <M3TableRow key={rt.id}>
-      <M3TableCell className="font-medium">{rt.name}</M3TableCell>
+      <M3TableCell className="font-medium">
+        {rt.name}
+        <div className="mt-1 flex flex-col text-on-surface-variant font-normal md:hidden">
+          <span>{t('max_occupancy')}: {rt.maxOccupancy}</span>
+          <span>{t('base_price')}: {formatCurrency(rt.basePrice)}</span>
+        </div>
+      </M3TableCell>
       <M3TableCell className="text-on-surface-variant font-medium">{rt.maxOccupancy}</M3TableCell>
       <M3TableCell className="text-on-surface-variant font-medium">{formatCurrency(rt.basePrice)}</M3TableCell>
       <M3TableCell className="text-on-surface-variant max-w-xs truncate" title={rt.description}>{rt.description || '-'}</M3TableCell>
@@ -97,7 +103,7 @@ export const RoomTypeList = memo(() => {
     t('max_occupancy'),
     t('base_price'),
     t('description'),
-    t('actions')
+    <span key="actions" className="sr-only">{t('actions')}</span>,
   ], [t]);
 
   return (
@@ -115,15 +121,17 @@ export const RoomTypeList = memo(() => {
           retryLabel={t('try_again')}
           onRetry={handleRetry}
         />
+      ) : types.length === 0 ? (
+        <M3EmptyState
+          icon="category"
+          title={t('rooms_no_types_title')}
+          description={t('rooms_no_types_hint')}
+        />
       ) : (
-        <M3Table headers={headers} stickyEnd>
-          {types.length === 0 ? (
-            <M3TableEmptyRow colSpan={headers.length} message={t('no_rooms_found')} />
-          ) : (
-            types.map((rt) => (
-              <RoomTypeRow key={rt.id} rt={rt} onEdit={openEditModal} onManageSeasons={openSeasonsModal} t={t} />
-            ))
-          )}
+        <M3Table headers={headers} stickyEnd className={HIDE_DETAIL_COLUMNS_ON_PHONE}>
+          {types.map((rt) => (
+            <RoomTypeRow key={rt.id} rt={rt} onEdit={openEditModal} onManageSeasons={openSeasonsModal} t={t} />
+          ))}
         </M3Table>
       )}
 

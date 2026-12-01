@@ -1,4 +1,4 @@
-import type { ChangeEvent } from 'react';
+import { createElement, Fragment, type ChangeEvent, type ReactNode } from 'react';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 /* eslint-disable react-perf/jsx-no-new-array-as-prop, react-perf/jsx-no-new-function-as-prop -- test-only mock components, not the real perf-sensitive render path */
@@ -10,6 +10,12 @@ import { reservationService } from '../../services';
 import { quotationService } from '../../services';
 import { guestService } from '../../services';
 import { renderWithQuery } from '../../test-utils';
+import { renderGuarded } from '../../test-utils/renderGuarded';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+vi.mock('focus-trap-react', () => ({
+  default: ({ children }: { children: ReactNode }) => createElement(Fragment, null, children),
+}));
 
 vi.mock('../../services/inventoryService');
 vi.mock('../../services/reservationService');
@@ -88,6 +94,43 @@ describe('QuotationForm', () => {
       </Routes>
     </MemoryRouter>
   );
+
+  describe('unsaved changes guard', () => {
+    const renderGuardedForm = async () => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = renderGuarded(<QuotationForm />, (node) => (
+        <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>
+      ));
+      await waitFor(() => expect(screen.getByTestId('room-mock')).toBeInTheDocument());
+      return view;
+    };
+
+    it('lets the user leave a form they did not touch', async () => {
+      const { router } = await renderGuardedForm();
+      fireEvent.click(screen.getByText('leave page'));
+      expect(router.state.location.pathname).toBe('/elsewhere');
+    });
+
+    it('asks before leaving after an edit, naming the quotation', async () => {
+      const { router } = await renderGuardedForm();
+      fireEvent.click(screen.getByText('toggle_new_prospect'));
+      fireEvent.change(screen.getByLabelText('label_prospect_first_name'), { target: { value: 'Mario' } });
+      fireEvent.click(screen.getByText('leave page'));
+
+      expect(router.state.location.pathname).toBe('/page');
+      expect(screen.getByText('common:unsaved_subject_quotation')).toBeInTheDocument();
+    });
+
+    it('stops asking once the edit is put back', async () => {
+      const { router } = await renderGuardedForm();
+      const validUntil = screen.getByLabelText('label_valid_until') as HTMLInputElement;
+      const original = validUntil.value;
+      fireEvent.change(validUntil, { target: { value: '2031-01-01' } });
+      fireEvent.change(validUntil, { target: { value: original } });
+      fireEvent.click(screen.getByText('leave page'));
+      expect(router.state.location.pathname).toBe('/elsewhere');
+    });
+  });
 
   it('renders heading and room mock after data loads', async () => {
     renderForm();
@@ -196,7 +239,7 @@ describe('QuotationForm', () => {
     fireEvent.change(screen.getByLabelText('guests:search_guest_placeholder'), { target: { value: 'John' } });
     await waitFor(() => expect(guestService.searchGuests).toHaveBeenCalledWith('John'), { timeout: 1000 });
 
-    const suggestion = await screen.findByText('John Doe');
+    const suggestion = await screen.findByText('Doe John');
     fireEvent.click(suggestion);
 
     await waitFor(() => expect(screen.getByText('john@example.com')).toBeInTheDocument());
@@ -260,7 +303,7 @@ describe('QuotationForm', () => {
       prospectEmail: 'mario@example.com',
       checkInDate: '2026-09-01',
       checkOutDate: '2026-09-03',
-      options: [{ label: 'Opzione 1', roomIds: ['r1'] }],
+      options: [{ label: 'quotations:option_default_name', roomIds: ['r1'] }],
     })));
     expect(mockNavigate).toHaveBeenCalledWith('/quotations');
   });
@@ -287,7 +330,7 @@ describe('QuotationForm', () => {
 
     await waitFor(() => expect(quotationService.createQuotation).toHaveBeenCalledWith(expect.objectContaining({
       options: [
-        { label: 'Opzione 1', roomIds: ['r1'] },
+        { label: 'quotations:option_default_name', roomIds: ['r1'] },
         { label: 'Suite deluxe', roomIds: ['r1'] },
       ],
     })));
@@ -301,7 +344,7 @@ describe('QuotationForm', () => {
     fireEvent.click(screen.getByText('action_add_option'));
     expect(screen.getByText('Selected:')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText(/Opzione 1/));
+    fireEvent.click(screen.getAllByText(/quotations:option_default_name/)[0]);
     expect(screen.getByText('Selected: r1')).toBeInTheDocument();
   });
 
@@ -324,7 +367,7 @@ describe('QuotationForm', () => {
     await waitFor(() => expect(screen.getByLabelText('guests:search_guest_placeholder')).toBeInTheDocument());
 
     fireEvent.change(screen.getByLabelText('guests:search_guest_placeholder'), { target: { value: 'John' } });
-    const suggestion = await screen.findByText('John Doe');
+    const suggestion = await screen.findByText('Doe John');
     fireEvent.click(suggestion);
     await waitFor(() => expect(screen.getByText('john@example.com')).toBeInTheDocument());
 
@@ -354,10 +397,20 @@ describe('QuotationForm', () => {
     await waitFor(() => expect(screen.getByTestId('room-mock')).toBeInTheDocument());
 
     fireEvent.click(screen.getByText('action_add_option'));
-    const removeButtons = screen.getAllByLabelText(/^Rimuovi /);
-    expect(removeButtons.length).toBeGreaterThan(0);
+    const removeButtons = screen.getAllByLabelText('action_remove_option_named');
+    expect(removeButtons).toHaveLength(2);
     fireEvent.click(removeButtons[0]);
-    expect(screen.queryAllByLabelText(/^Rimuovi /).length).toBe(0);
+    expect(screen.queryAllByLabelText('action_remove_option_named')).toHaveLength(0);
+  });
+
+  it('starts a new option unnamed and explains the default name', async () => {
+    renderForm();
+    await waitFor(() => expect(screen.getByTestId('room-mock')).toBeInTheDocument());
+
+    expect(screen.getByLabelText('label_option_name')).toHaveValue('');
+    expect(screen.getByText('option_name_default_hint')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('label_option_name'), { target: { value: 'Suite' } });
+    expect(screen.queryByText('option_name_default_hint')).not.toBeInTheDocument();
   });
 
   it('falls back to basePrice x nights when a selected room has no resolved price', async () => {

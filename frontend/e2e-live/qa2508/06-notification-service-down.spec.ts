@@ -38,9 +38,17 @@ test.describe('Blocco 6 — notification-service resilience', () => {
       const checkoutResponse = await request.put(`/api/v1/stays/${stay.id}/check-out`, { headers });
       expect(checkoutResponse.status(), 'checkout must succeed (200) even when notification-service is unreachable — the circuit breaker fallback must not fail the request').toBe(200);
 
-      const stayAfter = await (await request.get(`/api/v1/stays/${stay.id}`)).json();
-      expect(stayAfter.status).toBe('CHECKED_OUT');
-      expect(stayAfter.checkoutEmailFailureReason, 'the email failure must be recorded for later retry, not silently dropped').toBeTruthy();
+      const readStay = async () => (await request.get(`/api/v1/stays/${stay.id}`)).json();
+      expect((await readStay()).status).toBe('CHECKED_OUT');
+      // The email is sent after commit on a separate thread, so the failure
+      // shows up shortly after the check-out response, not within it.
+      await expect
+        .poll(async () => (await readStay()).checkoutEmailFailureReason, {
+          message: 'the email failure must be recorded for later retry, not silently dropped',
+          timeout: 30_000,
+          intervals: [1_000],
+        })
+        .toBeTruthy();
     } finally {
       if (serviceStopped) {
         await startServiceAndWaitHealthy('notification-service', 90_000);

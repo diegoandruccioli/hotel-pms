@@ -10,6 +10,12 @@ to: the actual token values, component-authoring pattern, and layout discipline 
 keep every screen looking like it belongs to the same product, whether a human or an
 agent built it.
 
+**Companion file — read both.** This file says how a screen *looks* (tokens, contrast,
+focus, components). [`docs/UI_GUIDELINES.md`](../docs/UI_GUIDELINES.md) says how it
+*behaves and speaks*: one focal point, state in the URL, error/empty-state microcopy,
+undo over confirmation, privacy on printable sheets. Both are mandatory for any new or
+changed screen; the PR template carries the checklist.
+
 Write UI code the way the existing `frontend/src/components/m3/*` components are
 written, not the way a generic React tutorial would. The rules below explain why,
 briefly, then state the rule — read the "why" once, then treat the rule as load-bearing.
@@ -424,7 +430,10 @@ historical baseline pointer).
   operable (Tab / Enter / Space / Arrow / Escape).
 - **Focus trapped inside open modals/dialogs** (`focus-trap-react`); Escape closes. With dialogs
   stacked, Escape closes **only the topmost** one: `useEscapeKey` keeps a shared stack, so a
-  parent dialog needs no workaround to ignore Escape while a nested one is open.
+  parent dialog needs no workaround to ignore Escape while a nested one is open. On close
+  focus returns to the opener; if it left the DOM, to `#main-content` (nowhere when a page
+  already moved focus or another dialog is still open). If swapped content drops focus to
+  `<body>` while open, it goes back to the close button.
 - **`<html lang>` follows the active language** (WCAG 3.1.1): `i18n.ts` syncs it on every
   `languageChanged`, so language switches (login chips, settings) need no extra code.
 - **Skip-to-main-content link** is the first focusable element on every page.

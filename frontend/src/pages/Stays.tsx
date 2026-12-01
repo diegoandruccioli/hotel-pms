@@ -5,7 +5,7 @@ import { useAuthStore } from '../store';
 import { useToastStore } from '../store';
 import type { StayResponse, StayStatus } from '../types';
 import { PageHeader } from '../components/PageHeader';
-import { M3Button } from '../components/m3';
+import { M3Button, M3EmptyState } from '../components/m3';
 import { M3DataTable } from '../components/m3';
 import { M3LoadingState } from '../components/m3';
 import { M3ErrorState } from '../components/m3';
@@ -13,14 +13,13 @@ import { M3Pagination } from '../components/m3';
 import { useTranslation } from 'react-i18next';
 
 import { M3FilterChip } from '../components/m3';
-import { M3StatusChip } from '../components/m3';
 import { ListToolbar } from '../components/ListToolbar';
 import { AlloggiatiReportSection } from './Stays/AlloggiatiReportSection';
 import { StayGuestManagerDialog } from './Stays/StayGuestManagerDialog';
 import { StayExtensionDialog } from './Stays/StayExtensionDialog';
 import { StayRoomChangeDialog } from './Stays/StayRoomChangeDialog';
-import { ActionsCell, AlloggiatiCell, GuestCell, GuestsCountCell } from './Stays/StayRowCells';
-import { getErrorMessage, stayStatusTone, todayIsoDate } from '../utils';
+import { ActionsCell, AlloggiatiCell, GuestCell, GuestsCountCell, StayPhoneSummary, StayStatusChip } from './Stays/StayRowCells';
+import { getErrorMessage, todayIsoDate } from '../utils';
 import {
   useStaysList,
   useCheckOutStay,
@@ -51,7 +50,8 @@ interface StaysFilters {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SORT_FIELDS: readonly StaySortField[] = ['actualCheckInTime', 'expectedCheckOutDate', 'status'];
-const STATUS_FILTERS = ['ALL', 'EXPECTED', 'CHECKED_IN', 'CHECKED_OUT'] as const;
+// Only the statuses a stay really has: check-in creates it as CHECKED_IN, so an 'expected' filter would always be empty.
+const STATUS_FILTERS = ['ALL', 'CHECKED_IN', 'CHECKED_OUT'] as const;
 
 /**
  * The URL is the source of truth once any filter has been set (`status` is always written with the
@@ -81,9 +81,18 @@ function readFilters(params: URLSearchParams, nav: StaysNavState | null): StaysF
 }
 
 const EMPTY_STAYS: StayResponse[] = [];
+
+// Below `md` only the room (with who, when and the state under it) and the row actions stay as columns,
+// so the list needs no sideways scroll on a phone (the edge padding shrinks to 16 px to fit 390 px exactly).
+// Sorting by a hidden column stays reachable from `md` up.
+const HIDE_DETAIL_COLUMNS_ON_PHONE = [
+  'max-md:[&_th:not(:first-child):not(:last-child)]:hidden',
+  'max-md:[&_td:not(:first-child):not(:last-child):not([colspan])]:hidden',
+  'max-md:[&_th:first-child]:pl-4 max-md:[&_td:first-child]:pl-4',
+  'max-md:[&_th:last-child]:pr-4 max-md:[&_td:last-child]:pr-4',
+].join(' ');
 const STATUS_FILTER_LABEL_KEYS: Record<(typeof STATUS_FILTERS)[number], string> = {
   ALL: 'filter_all',
-  EXPECTED: 'status_expected',
   CHECKED_IN: 'status_checked_in',
   CHECKED_OUT: 'status_checked_out',
 };
@@ -104,6 +113,7 @@ export const Stays = memo(() => {
 
   const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(e.target.value);
+    setPage(0);
   }, []);
 
   const current = useMemo<StaysFilters>(
@@ -142,13 +152,20 @@ export const Stays = memo(() => {
     updateFilters({ alloggiatiFailed: !alloggiatiFailed });
   }, [updateFilters, alloggiatiFailed]);
 
+  const hasActiveFilters = statusFilter !== 'ALL' || departingOn !== null || alloggiatiFailed || debouncedSearch.trim() !== '';
+  const handleShowAll = useCallback(() => {
+    setSearchQuery('');
+    updateFilters({ statusFilter: 'ALL', departingOn: null, alloggiatiFailed: false });
+  }, [updateFilters]);
+
   const listFilters = useMemo<StayListFilters>(() => ({
     status: statusFilter === 'ALL' ? undefined : statusFilter,
     sortField,
     sortDir,
     departingOn: departingOn ?? undefined,
     alloggiatiFailed: alloggiatiFailed || undefined,
-  }), [statusFilter, sortField, sortDir, departingOn, alloggiatiFailed]);
+    query: debouncedSearch.trim() || undefined,
+  }), [statusFilter, sortField, sortDir, departingOn, alloggiatiFailed, debouncedSearch]);
 
   const { data: staysPage, isLoading: loading, error: queryError, refetch } = useStaysList(page, listFilters);
   const stays = staysPage?.content ?? EMPTY_STAYS;
@@ -156,24 +173,11 @@ export const Stays = memo(() => {
   const error = queryError ? getErrorMessage(queryError, t('failed_load_stays')) : null;
   const handleRetry = useCallback(() => { refetch(); }, [refetch]);
 
-  // The backend has no free-text filter, so the search box narrows only the loaded page.
-  const filteredStays = useMemo(() => {
-    if (!debouncedSearch.trim()) return stays;
-    const q = debouncedSearch.toLowerCase();
-    return stays.filter(
-      (s) =>
-        s.roomNumber?.toLowerCase().includes(q) ||
-        s.guestDisplayName?.toLowerCase().includes(q),
-    );
-  }, [stays, debouncedSearch]);
-
-  // Search narrows only the loaded page, so a server-wide range would mislead while it is on.
-  const filtersActive = debouncedSearch.trim() !== '';
   // Position comes from the response, not local state: the previous page's rows stay visible while the next one loads.
   const summary = useListRangeSummary(
     staysPage?.number ?? 0,
     staysPage?.size ?? stays.length,
-    filtersActive ? 0 : stays.length,
+    stays.length,
     staysPage?.totalElements ?? 0,
   );
 
@@ -210,9 +214,10 @@ export const Stays = memo(() => {
     }
   }, [addToast, t, retryCheckoutEmailMutation]);
 
-  const handleNewCheckIn = useCallback(() => navigate('/reservations', {
-    state: { preset: 'arrivalsToday', sortField: 'checkInDate', sortDir: 'asc' },
-  }), [navigate]);
+  const handleNewCheckIn = useCallback(
+    () => navigate('/reservations?preset=arrivalsToday&sort=checkInDate&dir=asc'),
+    [navigate],
+  );
   const handleWalkIn = useCallback(() => navigate('/stays/walk-in'), [navigate]);
   const handleGuestNavigate = useCallback((guestId: string) => {
     navigate('/guests', { state: { guestId } });
@@ -251,17 +256,29 @@ export const Stays = memo(() => {
   const columns = useMemo<ColumnDef<StayResponse>[]>(() => [
     {
       id: 'roomId',
-      header: t('room_id'),
+      header: t('stays_col_room'),
       enableSorting: false,
       cell: ({ row }) => (
-        <span className="truncate block max-w-[120px] font-medium" title={row.original.roomId}>
-          {row.original.roomNumber ?? `${row.original.roomId.substring(0, 8)}…`}
-        </span>
+        <>
+          <span className="truncate block max-w-[120px] font-medium" title={row.original.roomId}>
+            {row.original.roomNumber ?? `${row.original.roomId.substring(0, 8)}…`}
+          </span>
+          <StayPhoneSummary
+            stay={row.original}
+            onGuestClick={handleGuestNavigate}
+            formatDate={formatDate}
+            onRetryInvoice={handleRetryInvoice}
+            retryingInvoice={retryingInvoice}
+            onRetryCheckoutEmail={handleRetryCheckoutEmail}
+            retryingEmail={retryingEmail}
+            t={t}
+          />
+        </>
       ),
     },
     {
       id: 'guestId',
-      header: t('guest_id'),
+      header: t('stays_col_guest'),
       enableSorting: false,
       cell: ({ row }) => <GuestCell stay={row.original} onGuestClick={handleGuestNavigate} />,
     },
@@ -293,18 +310,13 @@ export const Stays = memo(() => {
       id: 'guests',
       header: t('guests'),
       enableSorting: false,
-      cell: ({ row }) => <GuestsCountCell stay={row.original} onManageGuests={handleManageGuests} />,
+      cell: ({ row }) => <GuestsCountCell stay={row.original} onManageGuests={handleManageGuests} t={t} />,
     },
     {
       id: 'status',
       accessorKey: 'status',
       header: t('status'),
-      cell: ({ row }) => (
-        <M3StatusChip
-          label={t(`status_${row.original.status.toLowerCase()}`, row.original.status.replace('_', ' '))}
-          tone={stayStatusTone[row.original.status]}
-        />
-      ),
+      cell: ({ row }) => <StayStatusChip stay={row.original} t={t} />,
     },
     {
       id: 'alloggiati',
@@ -363,31 +375,38 @@ export const Stays = memo(() => {
       <ListToolbar
         searchLabel={t('search_placeholder')}
         searchPlaceholder={t('stays_search_hint')}
-        filtersLabel={t('filter_status')}
         searchValue={searchQuery}
         onSearchChange={handleSearchChange}
       >
-        {STATUS_FILTERS.map((s) => (
+        <div role="group" aria-label={t('filter_status')} className="flex flex-wrap items-center gap-2">
+          {STATUS_FILTERS.map((status) => (
+            <M3FilterChip
+              key={status}
+              value={status}
+              selected={statusFilter === status}
+              label={t(STATUS_FILTER_LABEL_KEYS[status])}
+              onValueSelect={handleStatusSelect}
+            />
+          ))}
+        </div>
+        <div
+          role="group"
+          aria-label={t('stays_filter_group_show')}
+          className="flex flex-wrap items-center gap-2 md:border-l md:border-outline-variant md:pl-3"
+        >
           <M3FilterChip
-            key={s}
-            value={s}
-            selected={statusFilter === s}
-            label={t(STATUS_FILTER_LABEL_KEYS[s])}
-            onValueSelect={handleStatusSelect}
+            value="departingToday"
+            selected={departingOn === today}
+            label={t('stays_filter_departing_today')}
+            onValueSelect={handleToggleDepartingToday}
           />
-        ))}
-        <M3FilterChip
-          value="departingToday"
-          selected={departingOn === today}
-          label={t('stays_filter_departing_today')}
-          onValueSelect={handleToggleDepartingToday}
-        />
-        <M3FilterChip
-          value="alloggiatiFailed"
-          selected={alloggiatiFailed}
-          label={t('stays_filter_alloggiati_failed')}
-          onValueSelect={handleToggleAlloggiatiFailed}
-        />
+          <M3FilterChip
+            value="alloggiatiFailed"
+            selected={alloggiatiFailed}
+            label={t('stays_filter_alloggiati_failed')}
+            onValueSelect={handleToggleAlloggiatiFailed}
+          />
+        </div>
       </ListToolbar>
 
 
@@ -400,14 +419,25 @@ export const Stays = memo(() => {
           retryLabel={t('try_again')}
           onRetry={handleRetry}
         />
+      ) : stays.length === 0 ? (
+        hasActiveFilters ? (
+          <M3EmptyState
+            icon="hotel"
+            title={t('stays_no_results')}
+            action={<M3Button variant="outlined" onClick={handleShowAll}>{t('stays_show_all')}</M3Button>}
+          />
+        ) : (
+          <M3EmptyState icon="hotel" title={t('stays_empty_title')} description={t('stays_empty_hint')} />
+        )
       ) : (
         <M3DataTable
-          data={filteredStays}
+          data={stays}
           columns={columns}
           getRowId={getStayRowId}
           sorting={sorting}
           onSortingChange={handleSortingChange}
-          emptyMessage={t('no_active_stays')}
+          className={HIDE_DETAIL_COLUMNS_ON_PHONE}
+          emptyMessage=""
         />
       )}
 
