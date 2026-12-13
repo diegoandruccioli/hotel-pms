@@ -6,3 +6,4 @@ export * from './errorMessage';
 export * from './format';
 export * from './guestName';
 export * from './passwordPolicy';
+export * from './translate';

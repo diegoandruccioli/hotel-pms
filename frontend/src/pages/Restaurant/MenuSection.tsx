@@ -14,6 +14,7 @@ import { queryKeys } from '../../lib';
 import { useToastStore } from '../../store';
 import { getErrorMessage } from '../../utils';
 import { MenuFormModal } from './MenuFormModal';
+import type { TranslateFn } from '../../utils/translate';
 
 const EMPTY_MENU_ITEMS: MenuItemResponse[] = [];
 const DEFAULT_MENU_SORT_FIELD = 'name';
@@ -23,7 +24,7 @@ interface MenuActionsCellProps {
   onEdit: (mi: MenuItemResponse) => void;
   onDelete: (mi: MenuItemResponse) => void;
   tLabel: (key: string) => string;
-  tCommon: (key: string, options?: Record<string, unknown>) => string;
+  tCommon: TranslateFn;
 }
 
 const MenuActionsCell = ({ mi, onEdit, onDelete, tLabel, tCommon }: MenuActionsCellProps) => {

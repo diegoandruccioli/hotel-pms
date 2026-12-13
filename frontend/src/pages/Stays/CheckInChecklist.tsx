@@ -42,9 +42,9 @@ export const CheckInChecklist = memo(({ items }: CheckInChecklistProps) => {
             <MaterialIcon name={TONE_ICON[item.tone]} className={TONE_CLASS[item.tone]} />
             <div className="min-w-0">
               <span className="sr-only">{t(`checklist_tone_${item.tone}`)}: </span>
-              <p className="text-sm font-medium text-on-surface">{t(item.titleKey, item.titleParams)}</p>
+              <p className="text-sm font-medium text-on-surface">{t(item.titleKey, item.titleParams ?? {})}</p>
               {item.detailKey && (
-                <p className="text-xs text-on-surface-variant">{t(item.detailKey, detailParams(item))}</p>
+                <p className="text-xs text-on-surface-variant">{t(item.detailKey, detailParams(item) ?? {})}</p>
               )}
             </div>
           </li>

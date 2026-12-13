@@ -25,6 +25,7 @@ import {
   type QuotationStatusFilter,
 } from './Quotations/quotationListParams';
 import { QuotationSendDialog } from './Quotations/QuotationSendDialog';
+import type { TranslateFn } from '../utils/translate';
 
 const PAGE_SIZE = 20;
 
@@ -35,7 +36,7 @@ const HIDE_DETAIL_COLUMNS_ON_PHONE =
 
 const formatTotal = (
   quotation: QuotationResponse,
-  t: (key: string, opts?: Record<string, unknown>) => string,
+  t: TFn,
   formatCurrency: (amount: number) => string,
 ): string => {
   if (quotation.options.length <= 1) {
@@ -50,7 +51,7 @@ const formatTotal = (
   return t('price_range', { min: formatCurrency(min), max: formatCurrency(max) });
 };
 
-type TFn = (key: string, opts?: Record<string, unknown>) => string;
+type TFn = TranslateFn;
 
 const StatusChips = ({ quotation, t }: { quotation: QuotationResponse; t: TFn }) => (
   <div className="flex flex-col items-start gap-1">
@@ -69,7 +70,7 @@ interface QuotationRowProps {
   onDelete: (id: string) => void;
   onDownload: (id: string) => void;
   sendingId: string | null;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TFn;
 }
 
 const QuotationRow = memo(({ quotation, onSend, onConvert, onDecline, onDelete, onDownload, sendingId, t }: QuotationRowProps) => {
