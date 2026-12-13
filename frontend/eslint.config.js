@@ -98,20 +98,20 @@ export default defineConfig([
     rules: {
       "boundaries/dependencies": ["warn", {
         default: "allow",
-        rules: [
+        policies: [
           {
-            from: { type: "page" },
-            disallow: { to: { type: "page", captured: { page: "!{{ from.captured.page }}" } } },
+            from: { element: { type: "page" } },
+            disallow: { to: { element: { type: "page", captured: { page: "!{{ from.captured.page }}" } } } },
             message: "Pages must not import other pages ({{from.captured.page}} -> {{to.captured.page}}): move the shared code to components/ or lib/",
           },
           {
-            from: { type: "component" },
-            disallow: { to: { type: "page" } },
+            from: { element: { type: "component" } },
+            disallow: { to: { element: { type: "page" } } },
             message: "components must not import pages",
           },
           {
-            from: { type: ["types", "utils", "lib"] },
-            disallow: { to: { type: ["page", "component", "services", "hooks", "store"] } },
+            from: { element: { type: ["types", "utils", "lib"] } },
+            disallow: { to: { element: { type: ["page", "component", "services", "hooks", "store"] } } },
             message: "types/utils/lib are leaves: they must not import pages, components, services, hooks or store",
           },
         ],
