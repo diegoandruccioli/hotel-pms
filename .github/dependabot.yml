@@ -42,6 +42,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "eslint"
         update-types: ["version-update:semver-major"]
+      # Types must track the Node runtime (Node 24 in CI and the frontend image), not run ahead of it.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # ── GitHub Actions workflows ─────────────────────────────────────────────────
   - package-ecosystem: "github-actions"
