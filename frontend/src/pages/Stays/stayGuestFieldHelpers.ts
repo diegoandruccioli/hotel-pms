@@ -8,6 +8,7 @@ import type {
 } from '../../types';
 import type { IdentityDocumentResponseDTO } from '../../types/guest.types';
 import { todayIsoDate } from '../../utils';
+import type { TranslateFn } from '../../utils/translate';
 
 export const TYPES_WITHOUT_DOC: TravellerType[] = ['FAMILIARE', 'MEMBRO_GRUPPO'];
 
@@ -67,7 +68,7 @@ export const emptyGuest = (isPrimary: boolean): IdentifiableGuest => ({
   _statoRilascioDoc: '',
 });
 
-export type GuestErrorTranslator = (key: string, options?: Record<string, unknown>) => string;
+export type GuestErrorTranslator = TranslateFn;
 
 export type GuestField =
   | 'firstName' | 'lastName' | 'gender' | 'dateOfBirth' | 'citizenship' | 'travellerType'

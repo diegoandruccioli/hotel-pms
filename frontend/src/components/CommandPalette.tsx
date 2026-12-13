@@ -10,6 +10,7 @@ import { getPaletteEntries, type NavEntry } from '../config/navigation';
 import type { GuestResponseDTO } from '../types';
 import { formatGuestName } from '../utils';
 import type { ReservationResponse } from '../types';
+import type { TranslateFn } from '../utils/translate';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -174,7 +175,7 @@ const GuestCommandItem = ({ guest, onSelect }: { guest: GuestResponseDTO; onSele
 const ReservationCommandItem = ({ reservation, onSelect, t }: {
   reservation: ReservationResponse;
   onSelect: (r: ReservationResponse) => void;
-  t: (key: string, opts?: Record<string, unknown>) => string;
+  t: TranslateFn;
 }) => {
   const handleSelect = useCallback(() => onSelect(reservation), [onSelect, reservation]);
   const label = t('palette_reservation_result', {
